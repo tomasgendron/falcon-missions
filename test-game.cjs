@@ -1,0 +1,287 @@
+const { chromium } = require("playwright"),
+  assert = require("node:assert/strict");
+const { pathToFileURL } = require("node:url");
+async function main() {
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--enable-unsafe-swiftshader", "--mute-audio"],
+  });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1024, height: 640 } });
+    p.setDefaultTimeout(4000);
+    const errors = [];
+    p.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.error(e.message.slice(0, 230));
+    });
+    p.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text().slice(0, 320));
+    });
+    // Exercise the actual pairing/dispatch logic with independent bridge packets.
+    await p.addInitScript(() => {
+      window.requestAnimationFrame = (f) => {
+        window.frame = f;
+      };
+      const WS = WebSocket;
+      window.WebSocket = class extends WS {
+        constructor(url, ...args) {
+          if (url !== "ws://127.0.0.1:8765") return super(url, ...args);
+          const socket = { readyState: 1, close() {}, send() {} };
+          window.packet = (m) => socket.onmessage({ data: JSON.stringify(m) });
+          queueMicrotask(() => {
+            socket.onopen();
+            window.packet({ type: "hello", version: 1 });
+          });
+          return socket;
+        }
+      };
+    });
+    await p.goto(
+      pathToFileURL(require("path").resolve(process.env.GAME || "index.html"))
+        .href,
+    );
+    const step = async (n = 1) => {
+      await p.evaluate((n) => {
+        window.ts ??= performance.now() + 100;
+        while (n--) window.frame((window.ts += 85));
+      }, n);
+      assert.deepEqual(errors, []);
+    };
+    const click = async (id) => {
+      await p.locator("#" + id).click();
+      await step();
+    };
+    const key = async (k) => {
+      await p.keyboard.press(k);
+      await step();
+    };
+    const state = () => p.evaluate(() => window.combat.state());
+    const dual = () => p.evaluate(() => window.splitScreen.state());
+    const mouse = async (id, props = {}) =>
+      p.evaluate((m) => packet(m), { id, type: "mouse", ...props });
+    const preview = async (name) => {
+      if (process.env.PREVIEW)
+        await p.screenshot({ path: process.env.PREVIEW + "/" + name + ".jpg" });
+    };
+    const task = async (name) =>
+      assert.match(await p.locator("#taskButton").innerText(), name);
+    const visit = async (name) => {
+      await click("jobs");
+      await p.locator('[data-room="' + name + '"]').click();
+      await step();
+    };
+    const heading = () => p.locator("#heading").getAttribute("transform");
+    await step();
+    if (!process.env.BASELINE) {
+      await preview("pad");
+      await key("3");
+      await key("r");
+      assert.equal(await p.innerText("#rampBtn"), "Closing ramp…");
+      await step(29);
+      await key("r");
+      await step(30);
+      await click("jobs");
+      await preview("guide");
+      await click("closeGuide");
+      await visit("Hold III");
+      await task(/Pick up/);
+      await key("e");
+      await visit("Secret");
+      await task(/Open hidden/);
+      await key("e");
+      await step(10);
+      await task(/Stow/);
+      await preview("locker");
+      await key("e");
+      await step(10);
+      await key("e");
+      await step(10);
+      await task(/Retrieve/);
+      await key("e");
+      await step(10);
+      for (const room of ["Workbench", "Engine room"]) {
+        await visit(room);
+        await key("e");
+        assert.ok(await p.isVisible("#meter"));
+        await step(4);
+        await key("e");
+        assert.ok(await p.isVisible("#meter"));
+        await step(5);
+        await key("e");
+        assert.ok(await p.isHidden("#meter"));
+      }
+      console.log("Cargo and maintenance passed");
+      await click("jobs");
+      await click("inspection");
+      await step(10);
+      await visit("Secret");
+      await key("e");
+      await step(11);
+      await key("e");
+      await step(11);
+      assert.match(await p.innerText("#scan"), /Case concealed/);
+      await step(520);
+      assert.match(await p.innerText("#note"), /Inspection passed/);
+      console.log("Inspection passed");
+    }
+    await click("missionsBtn");
+    await click("modeTabSplit");
+    await mouse("upper", { down: 1 });
+    await mouse("upper", { down: 1 });
+    assert.equal((await dual()).p2Id, null);
+    await mouse("lower", { down: 1 });
+    await click("splitLaunchBtn");
+    assert.equal((await dual()).active, true);
+    assert.equal((await state()).shield, process.env.BASELINE ? 60 : 69);
+    await key("s");
+    assert.equal((await state()).helm.throttle, 9);
+    if (!process.env.BASELINE) {
+      await key("s");
+      await p.keyboard.down("w");
+      await step(3);
+      await p.keyboard.up("w");
+      assert.equal((await state()).helm.throttle, 10);
+      await key("s");
+    }
+    await key("w");
+    assert.equal((await state()).helm.throttle, 10);
+    await p.keyboard.down("a");
+    await step(2);
+    await p.keyboard.up("a");
+    assert.ok((await state()).helm.pitch < 0);
+    await mouse("lower", { wheel: -120 });
+    assert.equal((await state()).helm.throttle, 9);
+    let before = (await state()).helm.pitch;
+    await mouse("lower", { down: 2, buttons: 2, wheel: 120 });
+    await mouse("lower", { up: 2 });
+    assert.ok((await state()).helm.pitch > before);
+    const neutral = await dual();
+    await mouse("upper", { dx: 82, dy: 34, down: 1, buttons: 1 });
+    await step();
+    const first = await dual();
+    assert.notEqual(first.p1.spin.yaw, neutral.p1.spin.yaw);
+    assert.equal(first.p2.spin.yaw, neutral.p2.spin.yaw);
+    assert.ok(first.p1.fireCool > 0 && !first.p2.fireCool);
+    await mouse("lower", { dx: -95, dy: -43, down: 1, buttons: 1 });
+    await step();
+    const second = await dual();
+    assert.ok(second.p1.trigger && second.p2.trigger && second.p2.fireCool > 0);
+    assert.notEqual(second.p2.spin.yaw, neutral.p2.spin.yaw);
+    await preview("split");
+    if (!process.env.BASELINE)
+      assert.ok(
+        await p.evaluate(() => {
+          const rect = (id) =>
+            document.getElementById(id).getBoundingClientRect();
+          return (
+            rect("combat").top > rect("turretRadarP1").bottom &&
+            rect("combat").left >= 0
+          );
+        }),
+      );
+    await mouse("upper", { up: 1 });
+    await step();
+    assert.ok(!(await dual()).p1.trigger && (await dual()).p2.trigger);
+    await mouse("lower", { up: 1 });
+    await step();
+    await key("p");
+    assert.ok((await state()).paused);
+    await key("p");
+    assert.ok(!(await state()).paused);
+    for (const id of ["hold", "escort", "asteroids", "strike"]) {
+      await p.evaluate((id) => combat.launch("falcon", id, "pilot"), id);
+      await step(2);
+      assert.equal((await state()).mission, id);
+      assert.ok((await dual()).active);
+      await mouse("upper", { down: 1, buttons: 1 });
+      await mouse("lower", { down: 1, buttons: 1 });
+      await step();
+      assert.ok(
+        (await dual()).p1.fireCool > 0 && (await dual()).p2.fireCool > 0,
+      );
+      await mouse("upper", { up: 1 });
+      await mouse("lower", { up: 1 });
+    }
+    // Place a live P1 bolt just before the first dome and cross it in one
+    // simulation step. Use the ship's real rotation and scale.
+    const damage = await p.evaluate(() => {
+      const { sortie, dbgDome, V } = combat.dbg();
+      const d = sortie.destroyer;
+      const bolt = combat.bolts().find((b) => b.owner === "p1");
+      const old = d.domes.slice();
+      bolt.target = null;
+      bolt.domeIntent = 0;
+      bolt.dir.set(0, 0, -1);
+      bolt.mesh.position
+        .copy(dbgDome[0])
+        .multiply(d.model.scale)
+        .applyQuaternion(d.model.quaternion)
+        .add(d.model.position)
+        .add(new V(0, 0, 5));
+      combat.step(0.06);
+      return old.map((v, i) => v - d.domes[i]);
+    });
+    assert.ok(damage[0] > 0 && damage[1] === 0, JSON.stringify(damage));
+    console.log("All split missions and shield dome hit passed");
+    await key("Escape");
+    await step(42);
+    assert.ok(!(await dual()).active);
+    console.log(
+      "Independent split pairing, fire, steering, throttle, pitch, pause and exit passed",
+    );
+    if (process.env.BASELINE) return;
+    await key("1");
+    await key("e");
+    await click("jump");
+    await step(42);
+    await key("e");
+    await key("4");
+    const pos = await heading();
+    await p.mouse.move(512, 320);
+    await p.mouse.down();
+    await step(6);
+    await p.mouse.up();
+    assert.notEqual(await heading(), pos);
+    await visit("Galley");
+    assert.ok(await p.isVisible("#coffeeBtn"));
+    await key("1");
+    await key("e");
+    await click("jump");
+    await step(30);
+    await key("e");
+    console.log("Hyperspace mouse walk and galley passed");
+    await p.evaluate(() => combat.launch("falcon", "squadron", "pilot"));
+    await step();
+    assert.equal((await state()).shield, 60);
+    await p.evaluate(() => {
+      const { enemies, space, V } = combat.dbg();
+      for (let t of enemies) t.alive = false;
+      let t = enemies[0];
+      t.alive = true;
+      t.model.position.copy(
+        new V(0, 0, -32).applyQuaternion(space.quaternion.clone().invert()),
+      );
+      t.vel.set(0, 0, 0);
+    });
+    await step();
+    assert.ok(
+      await p
+        .locator("#reticle")
+        .evaluate((el) => el.classList.contains("locked")),
+    );
+    await p.evaluate(() => combat.leave());
+    await step();
+    await p.evaluate(() => combat.launch("xwing", "squadron", "pilot"));
+    await step(3);
+    assert.equal((await state()).ship, "xwing");
+    await p.evaluate(() => combat.leave());
+    await step();
+    console.log("Single-use shields, targeting and X-wing passed");
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
