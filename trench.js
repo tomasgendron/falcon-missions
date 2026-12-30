@@ -12,11 +12,47 @@ const levels = {
   veteran: [25, 10, 2, 0.8, 1, 4],
   ace: [22, 12, 1, 1, 1.25, 3],
 };
-export const trenchBrief = (id) => {
-  const [, count, pairs] = levels[id];
+// Each index names an open segment between successive bulkheads.
+const opposition = {
+  cadet: { missiles: [0, 4, 8], front: [1, 6], damage: 22, speed: 38, hp: 1 },
+  pilot: {
+    missiles: [0, 2, 4, 6, 8, 10],
+    front: [1, 3, 5, 9],
+    damage: 39,
+    speed: 78,
+    hp: 1,
+  },
+  veteran: {
+    missiles: [0, 1, 2, 3, 4, 6, 7, 8, 10],
+    front: [1, 2, 4, 5, 7, 9],
+    damage: 40,
+    speed: 118,
+    hp: 1,
+  },
+  ace: {
+    missiles: [0, 1, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 8, 9, 10],
+    front: [0, 1, 2, 3, 4, 5, 6, 8, 9, 10],
+    damage: 42,
+    speed: 166,
+    hp: 2,
+  },
+};
+export function threatSummary(id) {
+  const t = opposition[id];
   return (
-    count +
-    " fighters · " +
+    levels[id][1] +
+    t.front.length +
+    " TIEs · " +
+    t.missiles.length +
+    " missiles"
+  );
+}
+export const trenchBrief = (id) => {
+  const pairs = levels[id][2];
+  return (
+    "Shoot incoming missiles inside the amber diamonds. " +
+    (opposition[id].hp === 2 ? "Each takes two hits. " : "") +
+    "Watch for head-on TIEs. " +
     pairs +
     " torpedo " +
     (pairs === 1 ? "pair" : "pairs") +
@@ -113,6 +149,7 @@ export function createTrench({
     dual = stations.length === 2;
   const [half, count, pairs, accuracy, lockTime, tolerance] = levels[m.diff];
   const width = half + (falcon ? 6 : 0);
+  const threats = opposition[m.diff];
   const radio = makeRadio(sound.bus);
   const scene = new T.Scene(),
     sky = new T.Color(0x010410);
@@ -771,8 +808,161 @@ export function createTrench({
       }
     }
   }
-  function damageShip(amount) {
-    if (m.over || m.t - lastHit < 0.43) return;
+  // Trigger in open segments just beyond a gate. An attack can never start
+  // behind a solid bulkhead. Once launched, it keeps closing at zero throttle.
+  const missiles = [],
+    attackers = [],
+    defence = { intercepted: 0, impacts: 0, frontShots: 0, frontKills: 0 };
+  const shell = geo(new T.CylinderGeometry(0.45, 0.53, 3.2, 12));
+  const cone = geo(new T.ConeGeometry(0.5, 1.2, 12));
+  const casing = mat(0xc8c8bd, true),
+    exhaust = mat(0xff953e);
+  const missileShape = () => {
+    const g = group();
+    mesh(g, shell, casing).rotation.x = Math.PI / 2;
+    mesh(g, cone, red, 0, 0, 2.12).rotation.x = Math.PI / 2;
+    mesh(g, ball, white, 0, 0, 2.6, 0.21);
+    for (let s of [-1, 1]) {
+      box(g, black, s * 0.76, 0, -1.21, 1.25, 0.12, 1.36);
+      box(g, black, 0, s * 0.76, -1.21, 0.12, 1.25, 1.36);
+      box(g, exhaust, s * 1.38, 0, -1.21, 0.15, 0.16, 1.3);
+    }
+    mesh(g, ball, amber, 0, 0, -2.9, 0.34, 0.34, 2.1);
+    glow(g, 0xff5f1a, 9, 0, 0, 2.72);
+    glow(g, 0xff9d36, 8, 0, 0, -3.5);
+    for (let i = 0; i < 5; i++)
+      glow(g, 0xee7438, 3.2 - i * 0.46, 0, 0, -6 - i * 2.4);
+    return g;
+  };
+  for (const [i, segment] of threats.missiles.entries()) {
+    const start = segment ? route[segment - 1] : 0,
+      end = route[segment];
+    const paired = segment === threats.missiles[i - 1];
+    const at = start + (segment === 0 ? 160 : 70) + (paired ? 68 : 0);
+    const range = Math.min(355, end - at - 35);
+    const g = missileShape();
+    g.visible = false;
+    const t = {
+      g,
+      missile: true,
+      at,
+      range,
+      hp: threats.hp,
+      radius: 2.35,
+      side: i % 2 ? 1 : -1,
+      lift: [1, -1, -1, 1][i % 4],
+      previous: new V(),
+      eta: Infinity,
+    };
+    missiles.push(t);
+    targets.push(t);
+  }
+  for (const [i, segment] of threats.front.entries()) {
+    const start = segment ? route[segment - 1] : 0,
+      end = route[segment];
+    const g = ships.tie.clone();
+    scene.add(g);
+    g.visible = false;
+    const at = start + Math.min(210, end - start - 333);
+    const t = {
+      g,
+      at,
+      front: true,
+      tie: true,
+      hp: 2,
+      radius: 3.5,
+      side: i % 2 ? -1 : 1,
+      lift: i % 3 === 0 ? 1 : -1,
+      cool: 0.2,
+      flown: 0,
+      previous: new V(),
+    };
+    attackers.push(t);
+    targets.push(t);
+  }
+  let warningBeep = 0;
+  function advanceMissile(t, dt) {
+    const g = t.g,
+      p = g.position;
+    if (!g.visible) {
+      p.set(t.side * (width - 5), t.lift * 12, -t.range);
+      g.visible = true;
+      warningBeep = 0;
+    }
+    t.previous.copy(p);
+    const closing = runSpeed + threats.speed;
+    // Keep steering on final approach. Scale the remaining offset by range.
+    const fraction = Math.max(0, 1 - (closing * dt) / -p.z);
+    p.z += closing * dt;
+    const gain = 1 - Math.pow(fraction, 0.55);
+    p.x = lerp(p.x, pos.x, gain);
+    p.y = lerp(p.y, pos.y, gain);
+    t.eta = Math.max(0, -p.z / closing);
+    g.lookAt(pos);
+    g.rotateZ(m.t * 4);
+  }
+  function resolveMissiles(dt) {
+    warningBeep -= dt;
+    let nearest = Infinity;
+    for (const t of missiles) {
+      if (!t.g.visible) continue;
+      if (t.g.position.z >= -2.5) {
+        t.g.visible = false;
+        t.hp = 0;
+        defence.impacts++;
+        burst(pos.clone().add(new V(0, 0, -8)), 1.4);
+        sound.blast(0.7, 0.72);
+        damageShip(threats.damage, true);
+        msg = "Missile hit";
+        msgTime = 1;
+        if (m.over) return;
+      } else nearest = Math.min(nearest, t.eta);
+    }
+    if (nearest < Infinity && warningBeep <= 0) {
+      sound.beep(nearest < 1 ? 1080 : 760);
+      warningBeep = clamp(nearest * 0.25, 0.16, 0.65);
+    }
+  }
+  function flyHeadOn(t, dt) {
+    const p = t.g.position;
+    if (!t.g.visible) {
+      t.g.visible = true;
+      p.set(t.side * (width - 7), t.lift * 11, -300);
+    }
+    t.previous.copy(p);
+    t.flown += dt * (runSpeed + 54 + accuracy * 36);
+    const approach = smoothstep(t.flown, 0, 213);
+    const evade = smoothstep(t.flown, 224, 310);
+    const x = lerp(t.side * (width - 7), pos.x * 0.65 + t.side * 4, approach);
+    p.set(
+      lerp(x, t.side * (width - 6), evade),
+      lerp(t.lift * 11, pos.y * 0.64, approach) + evade * t.lift * 6,
+      t.flown - 300,
+    );
+    if (p.z > 95) {
+      t.g.visible = false;
+      t.hp = 0;
+      return;
+    }
+    if (p.z < -76) t.g.lookAt(pos);
+    else t.g.lookAt(p.clone().add(new V(t.side * 0.65 * (1 - evade), 0, 1)));
+    t.g.rotateZ(t.side * (0.18 * Math.sin(t.flown * 0.025) + 0.73 * evade));
+    if (p.z > -76 || p.z < -256 || (t.cool -= dt) > 0) return;
+    t.cool = 1.06 - 0.69 * accuracy;
+    const spread = 1.8 + (1 - accuracy) * 9;
+    dest.copy(pos);
+    dest.x += (rnd() - 0.5) * spread;
+    dest.y += (rnd() - 0.5) * spread;
+    dest.z -= (runSpeed * -p.z) / (160 + runSpeed);
+    const dir = dest.sub(p).normalize();
+    for (const sign of [-1, 1])
+      fire(true, p.clone().add(new V(sign * 0.5, -0.45, 1)), dir);
+    defence.frontShots++;
+    sound.enemy();
+  }
+
+  function damageShip(amount, missile = false) {
+    if (m.over || (!missile && m.t - lastHit < 0.43)) return;
     lastHit = m.t;
     damage = 0.55;
     hit(amount);
@@ -894,6 +1084,15 @@ export function createTrench({
       p.z += advance;
       if (b.muzzle) stretchWingBolt(b, p);
       const path = new T.Line3(old, p);
+      // Sweep in relative coordinates so a fast projectile cannot tunnel through a bolt.
+      const contact = (t) => {
+        if (!t.previous) return touches(t.g.position, t.radius);
+        const a = old.clone().sub(t.previous),
+          b = p.clone().sub(t.g.position);
+        const delta = b.sub(a),
+          f = clamp(-a.dot(delta) / Math.max(1e-8, delta.lengthSq()), 0, 1);
+        return a.addScaledVector(delta, f).lengthSq() <= t.radius * t.radius;
+      };
       const touches = (point, r) =>
         path.closestPointToPoint(point, true, tracker).distanceTo(point) < r;
       let remove =
@@ -922,13 +1121,19 @@ export function createTrench({
         }
       } else {
         for (let t of targets)
-          if (t.g.visible && t.hp > 0 && touches(t.g.position, t.radius)) {
+          if (t.g.visible && t.hp > 0 && contact(t)) {
             if (b.volley) b.volley.hit = true;
             m.hits++;
             m.score += 20;
             remove = true;
             if (--t.hp === 0) {
-              m.score += t.tie ? 180 : 85;
+              m.score += t.missile ? 130 : t.tie ? 180 : 85;
+              if (t.missile) {
+                defence.intercepted++;
+                msg = "Missile intercepted  +150";
+                msgTime = 0.75;
+              }
+              if (t.front) defence.frontKills++;
               if (t.tie) {
                 m.kills++;
                 m.killsByPlayer++;
@@ -952,6 +1157,15 @@ export function createTrench({
       const g = t.g,
         p = g.position,
         z = travel - t.at;
+      if (t.missile || t.front) {
+        if (!combat || z < 0 || t.hp <= 0) {
+          g.visible = false;
+          continue;
+        }
+        if (t.missile) advanceMissile(t, dt);
+        else flyHeadOn(t, dt);
+        continue;
+      }
       g.visible =
         combat &&
         t.hp > 0 &&
@@ -1074,7 +1288,12 @@ export function createTrench({
         continue;
       const d = cam.position.distanceTo(t.g.position),
         delta = ray.ray.distanceToPoint(t.g.position);
-      if (delta < t.radius + (assist ? d * 0.041 : 0) && d < best) {
+      if (
+        delta < t.radius + (assist ? d * (t.missile ? 0.028 : 0.041) : 0) &&
+        (!target ||
+          (t.missile && !target.missile) ||
+          (!!t.missile === !!target.missile && d < best))
+      ) {
         target = t;
         best = d;
       }
@@ -1086,8 +1305,21 @@ export function createTrench({
       m.shots++;
       const point =
         target && assist
-          ? target.g.position
+          ? target.g.position.clone()
           : ray.ray.at(target ? best : 190, new V());
+      if (target?.missile && assist) {
+        // The missile continues steering toward us during laser flight.
+        const lead =
+          1 -
+          Math.pow(
+            1 - (runSpeed + threats.speed) / (460 + threats.speed),
+            0.55,
+          );
+        point.copy(target.g.position);
+        point.x = lerp(point.x, pos.x, lead);
+        point.y = lerp(point.y, pos.y, lead);
+        point.z *= 460 / (460 + threats.speed);
+      }
       if (falcon) {
         const origin = pos.clone();
         origin.y += dual ? (slot ? -2 : 2) : 0;
@@ -1421,6 +1653,7 @@ export function createTrench({
     positionTargets(dt, combat && phase !== "Impact");
     for (const v of views) gunView(v, dt, combat && phase !== "Impact");
     simulateBolts(dt, advance);
+    resolveMissiles(dt);
     effects(dt, advance);
     radio.tick(dt);
   }
@@ -1498,6 +1731,19 @@ export function createTrench({
             8,
             42,
           );
+        if (t.missile) {
+          const radius = clamp(r * 0.49 + 6, 13, 26);
+          const color = t.eta < 0.85 ? "#ff6044" : gold;
+          for (const side of [-1, 1])
+            for (const up of [-1, 1])
+              line(a + side * radius, b, a, b + up * radius, color, 2);
+          if (threats.hp > 1)
+            for (let i = 0; i < t.hp; i++)
+              fill(a - 7 + i * 8, b + radius + 4, 6, 3, color);
+          continue;
+        }
+        if (t.front && t.g.position.z < -76)
+          text("TIE", a, b - r - 6, 11, danger);
         for (let s of [-1, 1]) {
           line(a + s * r, b - 6, a + s * r, b + 6, danger, 1.6);
           for (let j of [-1, 1])
@@ -1647,7 +1893,37 @@ export function createTrench({
         text(note, cx, 134, 16, c);
       }
     }
-    if (msgTime > 0) text(msg.toUpperCase(), cx, h * 0.69, 17, danger);
+    const incoming = missiles
+      .filter((t) => t.g.visible)
+      .sort((a, b) => a.eta - b.eta);
+    if (incoming.length) {
+      const t = incoming[0],
+        shade = t.eta < 0.85 ? danger : gold;
+      const direction = tracker.copy(t.g.position).project(v.cam);
+      const offscreen =
+        direction.z > 1 ||
+        direction.z < 0 ||
+        Math.abs(direction.x) > 1 ||
+        Math.abs(direction.y) > 0.74;
+      const action = offscreen ? "FACE FRONT" : "SHOOT";
+      const label =
+        (incoming.length > 1 ? "2 MISSILES" : "MISSILE") +
+        " · " +
+        t.eta.toFixed(1) +
+        "s · " +
+        action;
+      const bannerY = dual && w < 476 ? 151 : 85;
+      fill(cx - 118, bannerY, 236, 23, "#140b07ec");
+      text(label, cx, bannerY + 17, 14, shade);
+    }
+    if (msgTime > 0)
+      text(
+        msg.toUpperCase(),
+        cx,
+        h * 0.69,
+        16,
+        msg.startsWith("Missile intercepted") ? mint : danger,
+      );
     const radarX = 48,
       radarY = h - 119;
     if (w > 420 && h > 485) {
@@ -1655,13 +1931,20 @@ export function createTrench({
       line(20, radarY, 76, radarY, "#9edbee77");
       const yaw = v.s.spin?.yaw || 0;
       for (const t of targets)
-        if (t.g.visible && t.tie) {
+        if (t.g.visible && (t.tie || t.missile)) {
           let d = tracker
             .copy(t.g.position)
             .sub(pos)
             .applyAxisAngle(new V(0, 1, 0), yaw)
             .multiplyScalar(0.2);
-          fill(radarX + d.x - 2, radarY + d.z - 2, 5, 5, danger);
+          d.clampLength(0, 28);
+          fill(
+            radarX + d.x - 2,
+            radarY + d.z - 2,
+            5,
+            5,
+            t.missile ? gold : danger,
+          );
         }
       text("▲", radarX, radarY + 4, 12);
     }
@@ -1772,6 +2055,18 @@ export function createTrench({
           tail: b.g.localToWorld(new V(0, 0, 1)).toArray(),
           tip: b.muzzle.getWorldPosition(new V()).toArray(),
         })),
+      defence: { ...defence },
+      incoming: missiles
+        .filter((t) => t.g.visible)
+        .map((t) => ({
+          eta: t.eta,
+          position: t.g.position.toArray(),
+          hp: t.hp,
+          screen: t.g.position.clone().project(views[0].cam).toArray(),
+        })),
+      frontal: attackers
+        .filter((t) => t.g.visible)
+        .map((t) => t.g.position.toArray()),
       live: targets.filter((t) => t.g.visible).length,
     }),
   };

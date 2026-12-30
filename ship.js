@@ -4,8 +4,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
-import { createTrench, trenchBrief } from "./trench.js";
-var GAME_VERSION = "v2.29-trench.2",
+import { createTrench, trenchBrief, threatSummary } from "./trench.js";
+var GAME_VERSION = "v2.29-trench.3",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -10767,14 +10767,7 @@ function kr() {
         lr(
           o.name +
             "<small>" +
-            (choice.mission === "trench"
-              ? {
-                  cadet: "Wide lane · 4 TIEs · 3 pairs",
-                  pilot: "Standard · 8 TIEs · 2 pairs",
-                  veteran: "Narrow · 10 TIEs · 2 pairs",
-                  ace: "Tight · 12 TIEs · 1 pair",
-                }[o.id]
-              : o.blurb) +
+            (choice.mission === "trench" ? threatSummary(o.id) : o.blurb) +
             "</small>",
           () => {
             coop.role !== "guest" && ((choice.diff = o.id), Lp("diff"), kr());

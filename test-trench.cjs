@@ -49,25 +49,66 @@ const { pathToFileURL } = require("node:url");
     const dual = () => p.evaluate(() => splitScreen.state());
     const click = (id) => p.locator("#" + id).click();
     const key = (k) => p.keyboard.press(k);
-    const fly = async (to) =>
-      p.evaluate((to) => {
-        const input = (key, on) =>
-          window[on ? "onkeydown" : "onkeyup"]({ key, preventDefault() {} });
-        for (let i = 0; i < 1200 && !combat.state().over; i++) {
-          const t = combat.trench();
-          if (t.travel >= to) break;
-          const dy = t.warning === "DIVE" ? -1 : t.warning === "CLIMB" ? 1 : 0;
-          if (combat.state().ship === "xwing") {
-            input("ArrowUp", dy > 0);
-            input("ArrowDown", dy < 0);
-          } else {
-            const pitch = combat.state().helm.pitch;
-            input("a", pitch > dy * 0.24 + 0.03);
-            input("d", pitch < dy * 0.24 - 0.03);
+    const fly = async (to, defend = true) =>
+      p.evaluate(
+        ([to, defend]) => {
+          const gun = document.querySelector("canvas");
+          const split = window.splitScreen.state().active;
+          let lastX = 0,
+            lastY = 0;
+          if (defend && !split)
+            gun.onpointerdown({
+              pointerId: 1,
+              button: 0,
+              clientX: innerWidth / 2,
+              clientY: innerHeight / 2,
+            });
+          function track(t) {
+            const [x, y] = t.incoming[0]?.screen ?? [0, 0];
+            if (split) {
+              window.packet({
+                type: "mouse",
+                id: "upper",
+                buttons: 1,
+                dx: Math.round(x * innerWidth * 0.16),
+                dy: Math.round(-y * innerHeight * 0.31),
+              });
+            } else {
+              gun.onpointermove({
+                clientX: ((1 + x / 0.87) * innerWidth) / 2,
+                clientY: ((1 - y / 0.86) * innerHeight) / 2,
+                movementX: ((x - lastX) * innerWidth * 0.45) / 0.87,
+                movementY: ((lastY - y) * innerHeight * 0.45) / 0.86,
+              });
+              lastX = x;
+              lastY = y;
+            }
           }
-          combat.step(0.1);
-        }
-      }, to);
+          const input = (key, on) =>
+            window[on ? "onkeydown" : "onkeyup"]({ key, preventDefault() {} });
+          for (let i = 0; i < 1200 && !combat.state().over; i++) {
+            const t = combat.trench();
+            if (t.travel >= to) break;
+            if (defend) track(t);
+            const dy =
+              t.warning === "DIVE" ? -1 : t.warning === "CLIMB" ? 1 : 0;
+            if (combat.state().ship === "xwing") {
+              input("ArrowUp", dy > 0);
+              input("ArrowDown", dy < 0);
+            } else {
+              const pitch = combat.state().helm.pitch;
+              input("a", pitch > dy * 0.24 + 0.03);
+              input("d", pitch < dy * 0.24 - 0.03);
+            }
+            combat.step(0.1);
+          }
+          if (split)
+            window.packet({ type: "mouse", id: "upper", buttons: 0, up: 1 });
+          else
+            window.dispatchEvent(new PointerEvent("pointerup", { button: 0 }));
+        },
+        [to, defend],
+      );
     await frame();
     await click("missionsBtn");
     await click('missionChoices [data-id="trench"]');
@@ -95,6 +136,7 @@ const { pathToFileURL } = require("node:url");
     assert.deepEqual(await run(), paused);
     await key("p");
     await fly(7360);
+    assert.ok((await run()).defence.intercepted >= 5);
     await frame();
     assert.equal((await run()).phase, "Targeting");
     await key("Space");
@@ -180,7 +222,53 @@ const { pathToFileURL } = require("node:url");
     await step(1120);
     assert.equal((await state()).over, true);
     assert.equal((await state()).won, false);
+    await p.evaluate(() => combat.launch("xwing", "trench", "ace"));
+    await step(147);
+    await frame();
+    const inbound = await run();
+    assert.equal(inbound.incoming[0].hp, 2);
+    assert.ok(inbound.frontal.some(([x, y, z]) => z < 0));
+    await key("p");
+    await step(10);
+    assert.deepEqual(await run(), inbound);
+    await key("p");
+    await step(2);
+    assert.ok((await run()).defence.frontShots > 0);
+    const closing = (await run()).incoming[0];
+    assert.ok(closing.eta < inbound.incoming[0].eta);
+    assert.ok(
+      Math.abs(
+        closing.position[2] - inbound.incoming[0].position[2] - 256 * 0.2,
+      ) < 1e-5,
+    );
+    await fly(1000, false);
+    assert.equal((await run()).incoming.length, 2);
+    await fly(7350, false);
+    assert.ok(
+      (await state()).over &&
+        !(await state()).won &&
+        (await run()).defence.impacts >= 2,
+    );
+    await p.evaluate(() => combat.launch("xwing", "trench", "ace"));
+    await fly(1100);
+    assert.ok((await run()).defence.intercepted > 0);
+    await fly(7710);
+    const ace = await run();
+    console.log("Ace defence", ace.defence);
+    assert.ok(
+      ace.armed && ace.defence.intercepted === 15 && ace.defence.impacts === 0,
+    );
+    await key("Space");
+    await step(23);
+    await p.keyboard.down("ArrowUp");
+    await step(124);
+    await p.keyboard.up("ArrowUp");
+    assert.ok((await state()).won);
+    console.log(
+      "Ace frontal fire, paused missiles, lethal impacts and active defence passed",
+    );
     await click("changeMission");
+    await click('diffChoices [data-id="pilot"]');
     await click("modeTabSplit");
     await packet("upper", { down: 1 });
     await packet("lower", { down: 1 });
@@ -219,6 +307,7 @@ const { pathToFileURL } = require("node:url");
     await packet("lower", { up: 2 });
     await key("w");
     await fly(7710);
+    assert.ok((await run()).defence.intercepted >= 4);
     await frame();
     assert.ok((await run()).armed);
     await key("Space");

@@ -1,5 +1,16 @@
 # Falcon Missions changelog
 
+## v2.29-trench.3 — Missile defence and head-on TIE runs
+
+Based on [v2.29-trench.2](https://github.com/tomasgendron/falcon-missions/commit/b23a0e4023862a7e181c13dd4b4a46b0b3e96d0e).
+
+- Intercept incoming guided missiles with the guns. Amber diamonds turn red in the last 0.85 seconds. Both stations show a countdown, radar markers and remaining hit indicators on Ace. Warning beeps accelerate as the closest missile approaches. Space remains reserved for torpedoes.
+- Added head-on TIEs that fire paired green lasers and bank past the player. Existing pursuers and the initial approach fighter remain. Each incoming attack starts in an open section of the trench and closes even at zero throttle.
+- Cadet, Pilot, Veteran and Ace now have 6, 12, 16 and 22 fighters respectively, plus 3, 6, 9 and 15 missiles. Ace includes four staggered missile pairs. At full throttle the missile closing speeds are 128, 168, 208 and 256 m/s respectively. Ace launches paired missiles roughly 0.76 seconds apart. Each Ace missile requires two hits and inflicts 42 damage if it reaches the ship. A four-cannon volley still counts as one hit.
+- The opposition table in trench.js schedules attack segments. Repeated indices launch a second missile. Collision checks include relative motion between physics steps. The built-in diagnostics at combat.trench() include incoming, frontal and defence. Missile interceptions score separately from TIE kills.
+- test-trench.cjs exercises active defence via the X-wing pointer and simulated split mouse bridge, frontal fire, pause, missile impacts, all 15 Ace interceptions and escape. The tests use scripted inputs. Human difficulty and physical two-mouse hardware still need playtesting.
+
+
 ## v2.29-trench.2 — X-wing cockpit and laser lighting
 
 Based on [v2.29-trench.1](https://github.com/tomasgendron/falcon-missions/commit/151b0d301c02a3ae5a93fdb5677869463223f81b).
