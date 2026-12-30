@@ -1,5 +1,17 @@
 # Falcon Missions changelog
 
+## v2.29-trench — Death Star trench run
+
+Based on [v2.29-exploration](https://github.com/tomasgendron/falcon-missions/commit/3440ec5458c05629df1e2623e1c70ad9c2d35d98).
+
+- Select **Missions → Death Star • Trench Run**. Fly an X-wing or the Falcon solo, or choose the local two-mouse Falcon mode. Online co-op keeps the five existing missions.
+- The approach takes 12 seconds. The 8.1 km trench takes 90 seconds at full throttle. Avoid striped bulkheads and shoot the towers and TIEs. The four difficulty levels change trench width, incoming fire, fighter count, lock time, alignment tolerance and available torpedo pairs.
+- Use the mouse or arrows to steer the X-wing. The Falcon follows the channel laterally. A pitches down, D pitches up, and the mouse aims the guns. W/S control speed. P2 retains wheel speed and right-button plus wheel pitch. Left-click fires lasers. Space launches one torpedo pair during targeting. Hold the ship near the centre and wait for green (430–42 m). After impact climb at full power to clear 115 m in six seconds.
+- Gold 2 and Gold 4 have 14 original voiced calls with matching captions. The recordings use narrow-band filtering, saturation and squelch. They play through the existing sound control. The published laser and explosion bank is unchanged.
+- Added trench.js, radio.json and test-trench.cjs. The build still produces a standalone index.html.
+- npm test passed in Chrome, including a premature launch, a successful second lock, the escape, a failed run, a two-mouse victory with simulated bridge packets, and a switch back to Squadron Assault. The original five split missions, flight and exploration checks also passed. Physical dual mice and networked co-op were not verified.
+
+
 ## v2.29-exploration — Ship activities and takeoff
 
 Based on [v2.29](https://github.com/tomasgendron/falcon-missions/commit/be0dcc3f732452649c488af9d1cdb85d9c30851d), including the v2.27 flight controls, the v2.28 Star Destroyer dome damage fix and the v2.29 centered shield labels.

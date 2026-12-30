@@ -6,7 +6,7 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node test-game.cjs && node test-flight.cjs"
+    "test": "node test-game.cjs && node test-flight.cjs && node test-trench.cjs"
   },
   "devDependencies": {
     "prettier": "^3.10.3"

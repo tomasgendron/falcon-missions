@@ -4,7 +4,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
-var GAME_VERSION = "v2.29-exploration",
+import { createTrench, trenchBrief } from "./trench.js";
+var GAME_VERSION = "v2.29-trench",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -1801,6 +1802,18 @@ onkeydown = (i) => {
         (boardMode === "pause" || (sortie && !sortie.over)
           ? resumeMission()
           : hideBoard());
+      return;
+    }
+    if (trench) {
+      if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(e))
+        i.preventDefault();
+      Ns[e] = true;
+      if (!i.repeat) {
+        if (e === "escape") leaveMission();
+        else if (e === "p") pauseMission();
+        else if (e === " " && !sortie.over) trench.fire();
+        else if (e === "r" && sortie.over) launchMission();
+      }
       return;
     }
     if (sortie && mode === "pilot") {
@@ -6184,6 +6197,13 @@ var difficulties = [
       brief:
         "The chase leads into a dense asteroid field. Shoot the rocks in your path, fight off the TIEs following you, and reach the rendezvous point.",
     },
+    {
+      id: "trench",
+      name: "Death Star • Trench Run",
+      goal: "Destroy the station and escape.",
+      brief:
+        "Follow the channel. Dodge the striped gates, shoot batteries and fighters, then line up the exhaust port.",
+    },
   ],
   ships = [
     {
@@ -8147,7 +8167,95 @@ arena.add(gi);
 function inBattle() {
   return !!sortie && !sortie.over;
 }
+// Dedicated scene, with the same helm, raw mouse bridge, audio bus and scorecard as other missions.
+let trench = null,
+  soloStation;
+function beginTrench() {
+  Bi = Mo = false;
+  Ns = {};
+  $("back").textContent = "Exit mission";
+  resetHelmKeys();
+  soloStation = { spin, fireCool: 0 };
+  const falcon = sortie.ship === "falcon";
+  const player = falcon ? b2() : ov();
+  if (!falcon) el(player, true);
+  const sized = (model, size) => {
+    const bounds = new THREE.Box3().setFromObject(model);
+    const g = new THREE.Group();
+    g.add(model);
+    model.position.sub(bounds.getCenter(new Vec3()));
+    g.scale.setScalar(size / Math.max(...bounds.getSize(new Vec3()).toArray()));
+    return g;
+  };
+  trench = createTrench({
+    renderer,
+    sortie,
+    helm,
+    stations: split.active ? [split.p1, split.p2] : [soloStation],
+    ships: {
+      player: sized(player, falcon ? 13 : 9),
+      tie: sized(C2.clone(), 6.5),
+    },
+    controls: () => ({
+      x: aim.x,
+      y: aim.y,
+      vertical: +!!Ns.arrowup - !!Ns.arrowdown,
+      side: +!!Ns.arrowright - !!Ns.arrowleft,
+      fast: +!!Ns.w,
+      slow: +!!Ns.s,
+    }),
+    sound: {
+      bus: () => (muted ? null : vi),
+      gun: () => (falcon ? playTurretShot() : sample("xwingDual", 0.36, 1)),
+      enemy: () => sample("tieLaser", 0.18, 0.98),
+      blast: vC,
+      rumble: () => A1(fx?.currentTime),
+      beep: (f) => tone(f, 1.13 * f, 0.07, 0.15, "sine"),
+      launch: () => {
+        tone(1100, 48, 0.21, 1.2, "sawtooth");
+        tone(680, 82, 0.19, 1, "triangle", 0.12);
+      },
+    },
+    hit: kh,
+    hull: () => hull,
+    finish: Co,
+    assist: choice.lasers === "assist",
+  });
+}
+function advanceTrench(dt) {
+  if (boardMode || combatPaused || sortie.over) {
+    trench.tick(0);
+    return;
+  }
+  if (!split.active) {
+    soloStation.trigger = Bi;
+    soloStation.tapped = Mo;
+    Mo = false;
+  }
+  while (dt > 0 && !sortie.over) {
+    const step = Math.min(dt, 0.025);
+    dt -= step;
+    if (sortie.ship === "falcon") {
+      updateHelm(step);
+      if (split.active) {
+        updateSpin(split.p1.spin, step, 0, null);
+        updateSpin(split.p2.spin, step, qb(), null);
+      } else
+        updateSpin(
+          spin,
+          step,
+          qb(),
+          document.pointerLockElement ? null : spin.nx,
+        );
+    }
+    trench.tick(step);
+  }
+}
+
 function clearCombatObjects() {
+  if (trench) $("back").textContent = "Exit to gun well";
+  trench?.dispose();
+  trench = null;
   for (let i of [enemies, allies, mi]) {
     for (let e of i) combatRoot.remove(e.model);
     i.length = 0;
@@ -8242,6 +8350,10 @@ function startMission(i = choice.ship, e = choice.mission, t = choice.diff) {
       ((gr.visible = viewMode === "chase"),
       gr.position.copy(sortie.pos),
       el(gr, !0)));
+  if (e === "trench") {
+    beginTrench();
+    return;
+  }
   let o = s.allies;
   for (let a = 0; a < o; a++) D2(a);
   if (i === "xwing") {
@@ -10028,6 +10140,10 @@ function hM(i) {
   ((Gh += i), Gh > FI && Ts < s0 && (Ts = Math.min(s0, Ts + RI * i)));
 }
 function stepMission(i) {
+  if (trench) {
+    advanceTrench(i);
+    return;
+  }
   if (sortie.over || combatPaused || boardMode) return;
   if (((i = Math.min(i, 0.1)), coop.inMission && coop.role === "guest")) {
     oQ(i);
@@ -10599,6 +10715,8 @@ function lr(i, e, t = "") {
   return ((n.innerHTML = i), t && (n.className = t), (n.onclick = e), n);
 }
 function kr() {
+  const network = lobbyMode === "coop" || !!coop.role;
+  if (network && choice.mission === "trench") choice.mission = "squadron";
   let i = $("shipChoices"),
     e = $("missionChoices"),
     t = $("diffChoices"),
@@ -10630,7 +10748,17 @@ function kr() {
     t.replaceChildren(
       ...difficulties.map((o) =>
         lr(
-          o.name + "<small>" + o.blurb + "</small>",
+          o.name +
+            "<small>" +
+            (choice.mission === "trench"
+              ? {
+                  cadet: "Wide lane · 4 TIEs · 3 pairs",
+                  pilot: "Standard · 8 TIEs · 2 pairs",
+                  veteran: "Narrow · 10 TIEs · 2 pairs",
+                  ace: "Tight · 12 TIEs · 1 pair",
+                }[o.id]
+              : o.blurb) +
+            "</small>",
           () => {
             coop.role !== "guest" && ((choice.diff = o.id), Lp("diff"), kr());
           },
@@ -10664,6 +10792,7 @@ function kr() {
     [t, difficulties],
   ])
     Array.from(o.children).forEach((A, c) => (A.dataset.id = a[c].id));
+  e.querySelector('[data-id="trench"]').hidden = network;
   let s = BA(choice.mission);
   (($("briefText").textContent = s.brief),
     ($("briefGoal").textContent =
@@ -10672,6 +10801,14 @@ function kr() {
       (choice.ship === "xwing"
         ? " Fly the X-wing; the Falcon fights alongside you."
         : " Man the Falcon's turret.")));
+  if (s.id === "trench") {
+    $("briefText").textContent = s.brief + " " + trenchBrief(choice.diff);
+    $("briefGoal").textContent =
+      (choice.ship === "xwing"
+        ? "Mouse or arrows steer"
+        : "Mouse aims • A dives • D climbs") +
+      " • W/S speed • Click fires • Space launches torpedoes";
+  }
   let r = B0()[choice.ship + "|" + choice.mission + "|" + choice.diff];
   (($("bestLine").textContent = r
     ? "Best: " +
@@ -10709,6 +10846,12 @@ function showBoard(i) {
       sortie && !sortie.over && t.push(lr("Back to battle", resumeMission)),
       t.push(lr("Back to ship", leaveMission)));
   }
+  if (trench) {
+    trench.tick(0);
+    resetHelmKeys();
+    Ns = {};
+    Mo = false;
+  }
   (e.replaceChildren(...t),
     (Bi = !1),
     (split.p1.trigger = split.p1.tapped = !1),
@@ -10727,7 +10870,7 @@ function openMissions() {
   (sortie || ((e0.index = index), (e0.mode = mode)), showBoard("board"));
 }
 function launchMission(i = 0) {
-  if (!i && split.active) {
+  if (!i && split.active && (boardMode !== "board" || lobbyMode === "split")) {
     launchSplit();
     return;
   }
@@ -10950,6 +11093,11 @@ function renderLoop(i) {
   )
     return;
   shipAudio(e);
+  if (trench) {
+    advanceTrench(Math.min(0.1, e));
+    trench.render();
+    return;
+  }
   updateRamp(e);
   pilotAudio();
   updateTasks(e);
@@ -11097,7 +11245,8 @@ window.combat = {
     return sortie;
   },
   fire: () => fireMission(),
-  torpedo: () => launchTorpedo(),
+  torpedo: () => (trench ? trench.fire() : launchTorpedo()),
+  trench: () => trench?.state() ?? null,
   end: (i, e) => Co(i, e),
   hurt: (i) => kh(i),
   leave: () => leaveMission(),
@@ -11640,6 +11789,7 @@ async function Cw(i) {
   return !0;
 }
 function gv() {
+  if (choice.mission === "trench") return;
   coop.role !== "host" ||
     !coop.connected ||
     ((coop.hostShip = choice.ship),
