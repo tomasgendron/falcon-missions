@@ -19,7 +19,7 @@ Read CHANGELOG.md and check the latest main commit before starting. Concurrent w
 
 ## Trench mission
 
-- ship.js starts the trench scene through beginTrench. Keep the live game clock, helm, split mouse dispatch, original shot and blast selection, master audio gain, and results shared. Each player needs an independent camera, sight, spin, trigger, cooldown and recoil. The mission supports solo and local split only.
+- ship.js starts Trench Run and Tatooine Cloudbreak through beginFlightRun. Keep the live game clock, helm, split mouse dispatch, original shot and blast selection, master audio gain, and results shared. Each player needs an independent camera, sight, spin, trigger, cooldown and recoil. Both missions support solo and local split only.
 - trench.js owns the procedural sections, hazards, targeting, escape and radio timing. Dispose scene-owned resources on exit without disposing shared game models. The 14 entries in radio.json are ordered by cue ID and contain a caption and a mono 12 kHz unsigned PCM8 WAV with a 44-byte header. Check both the audio and the corresponding cue if editing.
 - Run npm run build and npm test. test-trench.cjs steps the simulation through complete runs, including a missed first shot and a split-screen win. For a manual check, listen for both pilots before the port, verify a paused transmission resumes, test both real mouse triggers and return to another mission.
 

@@ -2,10 +2,11 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { makeArena } from "./holograms.js";
+import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.30",
+var GAME_VERSION = "v2.31",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -1808,14 +1809,14 @@ onkeydown = (i) => {
       if (!i.repeat) viewMode = viewMode === "cockpit" ? "chase" : "cockpit";
       return;
     }
-    if (trench) {
+    if (flightRun) {
       if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(e))
         i.preventDefault();
       Ns[e] = true;
       if (!i.repeat) {
         if (e === "escape") leaveMission();
         else if (e === "p") pauseMission();
-        else if (e === " " && !sortie.over) trench.fire();
+        else if (e === " " && !sortie.over) flightRun.fire();
         else if (e === "r" && sortie.over) launchMission();
       }
       return;
@@ -6208,6 +6209,13 @@ var difficulties = [
         "The chase leads into a dense asteroid field. Shoot the rocks in your path, fight off the TIEs following you, and reach the rendezvous point.",
     },
     {
+      id: "pursuit",
+      name: "Tatooine • Cloudbreak",
+      goal: "Escape the patrols over Tatooine.",
+      brief:
+        "Lift off in the Falcon and outrun the patrols over the desert towns. Shoot the TIEs or fly at the marked altitude inside each cloud for two seconds to lose the wave.",
+    },
+    {
       id: "trench",
       name: "Death Star • Trench Run",
       goal: "Destroy the station and escape.",
@@ -8178,9 +8186,10 @@ function inBattle() {
   return !!sortie && !sortie.over;
 }
 // Dedicated scene, with the same helm, raw mouse bridge, audio bus and scorecard as other missions.
-let trench = null,
+// Trench Run and Cloudbreak share the helm, station inputs and mission lifecycle.
+let flightRun = null,
   soloStation;
-function beginTrench() {
+function beginFlightRun() {
   Bi = Mo = false;
   Ns = {};
   $("back").textContent = "Exit mission";
@@ -8197,7 +8206,8 @@ function beginTrench() {
     g.scale.setScalar(size / Math.max(...bounds.getSize(new Vec3()).toArray()));
     return g;
   };
-  trench = createTrench({
+  const createRun = sortie.mission === "pursuit" ? createPursuit : createTrench;
+  flightRun = createRun({
     getView: () => viewMode,
     renderer,
     sortie,
@@ -8225,6 +8235,7 @@ function beginTrench() {
       y: aim.y,
       vertical: +!!Ns.arrowup - !!Ns.arrowdown,
       side: +!!Ns.arrowright - !!Ns.arrowleft,
+      bank: +!!Ns.e - !!Ns.q,
       fast: +!!Ns.w,
       slow: +!!Ns.s,
     }),
@@ -8246,9 +8257,9 @@ function beginTrench() {
     assist: choice.lasers === "assist",
   });
 }
-function advanceTrench(dt) {
+function advanceFlightRun(dt) {
   if (boardMode || combatPaused || sortie.over) {
-    trench.tick(0);
+    flightRun.tick(0);
     return;
   }
   if (!split.active) {
@@ -8272,14 +8283,14 @@ function advanceTrench(dt) {
           document.pointerLockElement ? null : spin.nx,
         );
     }
-    trench.tick(step);
+    flightRun.tick(step);
   }
 }
 
 function clearCombatObjects() {
-  if (trench) $("back").textContent = "Exit to gun well";
-  trench?.dispose();
-  trench = null;
+  if (flightRun) $("back").textContent = "Exit to gun well";
+  flightRun?.dispose();
+  flightRun = null;
   for (let i of [enemies, allies, mi]) {
     for (let e of i) combatRoot.remove(e.model);
     i.length = 0;
@@ -8374,8 +8385,8 @@ function startMission(i = choice.ship, e = choice.mission, t = choice.diff) {
       ((gr.visible = viewMode === "chase"),
       gr.position.copy(sortie.pos),
       el(gr, !0)));
-  if (e === "trench") {
-    beginTrench();
+  if (e === "trench" || e === "pursuit") {
+    beginFlightRun();
     return;
   }
   let o = s.allies;
@@ -10164,8 +10175,8 @@ function hM(i) {
   ((Gh += i), Gh > FI && Ts < s0 && (Ts = Math.min(s0, Ts + RI * i)));
 }
 function stepMission(i) {
-  if (trench) {
-    advanceTrench(i);
+  if (flightRun) {
+    advanceFlightRun(i);
     return;
   }
   if (sortie.over || combatPaused || boardMode) return;
@@ -10740,7 +10751,10 @@ function lr(i, e, t = "") {
 }
 function kr() {
   const network = lobbyMode === "coop" || !!coop.role;
-  if (network && choice.mission === "trench") choice.mission = "squadron";
+  if (network && ["trench", "pursuit"].includes(choice.mission))
+    choice.mission = "squadron";
+  const pursuit = choice.mission === "pursuit";
+  if (pursuit) choice.ship = "falcon";
   let i = $("shipChoices"),
     e = $("missionChoices"),
     t = $("diffChoices"),
@@ -10774,7 +10788,11 @@ function kr() {
         lr(
           o.name +
             "<small>" +
-            (choice.mission === "trench" ? threatSummary(o.id) : o.blurb) +
+            (pursuit
+              ? pursuitSummary(o.id)
+              : choice.mission === "trench"
+                ? threatSummary(o.id)
+                : o.blurb) +
             "</small>",
           () => {
             coop.role !== "guest" && ((choice.diff = o.id), Lp("diff"), kr());
@@ -10810,6 +10828,8 @@ function kr() {
   ])
     Array.from(o.children).forEach((A, c) => (A.dataset.id = a[c].id));
   e.querySelector('[data-id="trench"]').hidden = network;
+  e.querySelector('[data-id="pursuit"]').hidden = network;
+  i.querySelector('[data-id="xwing"]').disabled = pursuit;
   let s = BA(choice.mission);
   (($("briefText").textContent = s.brief),
     ($("briefGoal").textContent =
@@ -10818,6 +10838,11 @@ function kr() {
       (choice.ship === "xwing"
         ? " Fly the X-wing; the Falcon fights alongside you."
         : " Man the Falcon's turret.")));
+  if (pursuit) {
+    $("briefGoal").textContent =
+      "↑/↓ climb or dive • Q/E bank • W/S speed • Mouse aims • Click fires • Space flips P1 view" +
+      (lobbyMode === "split" ? " • P2 starts aft" : "");
+  }
   if (s.id === "trench") {
     $("briefText").textContent =
       s.brief + " " + trenchBrief(choice.diff, lobbyMode === "split");
@@ -10864,8 +10889,8 @@ function showBoard(i) {
       sortie && !sortie.over && t.push(lr("Back to battle", resumeMission)),
       t.push(lr("Back to ship", leaveMission)));
   }
-  if (trench) {
-    trench.tick(0);
+  if (flightRun) {
+    flightRun.tick(0);
     resetHelmKeys();
     Ns = {};
     Mo = false;
@@ -11111,9 +11136,9 @@ function renderLoop(i) {
   )
     return;
   shipAudio(e);
-  if (trench) {
-    advanceTrench(Math.min(0.1, e));
-    trench.render();
+  if (flightRun) {
+    advanceFlightRun(Math.min(0.1, e));
+    flightRun.render();
     return;
   }
   updateRamp(e);
@@ -11263,8 +11288,11 @@ window.combat = {
     return sortie;
   },
   fire: () => fireMission(),
-  torpedo: () => (trench ? trench.fire() : launchTorpedo()),
-  trench: () => trench?.state() ?? null,
+  torpedo: () => (flightRun ? flightRun.fire() : launchTorpedo()),
+  trench: () =>
+    sortie?.mission === "trench" ? (flightRun?.state() ?? null) : null,
+  pursuit: () =>
+    sortie?.mission === "pursuit" ? (flightRun?.state() ?? null) : null,
   end: (i, e) => Co(i, e),
   hurt: (i) => kh(i),
   leave: () => leaveMission(),
@@ -11807,7 +11835,7 @@ async function Cw(i) {
   return !0;
 }
 function gv() {
-  if (choice.mission === "trench") return;
+  if (["trench", "pursuit"].includes(choice.mission)) return;
   coop.role !== "host" ||
     !coop.connected ||
     ((coop.hostShip = choice.ship),

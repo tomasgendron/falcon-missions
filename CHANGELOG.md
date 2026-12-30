@@ -1,5 +1,15 @@
 # Falcon Missions changelog
 
+## v2.31 — Tatooine • Cloudbreak
+
+Based on [v2.30](https://github.com/tomasgendron/falcon-missions/commit/a4cc59a8ffe963016c0252695c1961120c401db1).
+
+- New Falcon mission for solo or local two-mouse play. Lift off automatically, fly over the settlements and desert, and survive to the end of the route. Cadet has 3 waves of 3 fighters, Pilot 4 of 4, Veteran 5 of 4 and Ace 6 of 5. Each wave pursues the Falcon, fires, overtakes and circles back.
+- Use ↑/↓ or D/A to climb or dive, Q/E to bank, W/S for throttle, mouse to aim and left click to shoot. Space reverses P1's gun view. In split play P2 starts facing aft. Flight follows a forward route with lateral and altitude limits above the rooftops.
+- The HUD shows the cloud bank's altitude and distance. Remain within 39 m of the indicated altitude for two consecutive seconds inside the bank to break pursuit. This stops new fire, while existing shots remain dangerous. Shooting down a fighter awards more points than shaking it off.
+- pursuit.js owns the route, scenery, enemies, shooting and per-view HUD. The cloud pass in flight.js can also sample each chase camera's depth texture. beginFlightRun and advanceFlightRun in ship.js share the helm, clock and station inputs with the trench. combat.pursuit() exposes chase telemetry. The new mission is unavailable in online co-op.
+- npm test passed, including takeoff, rear-gunner fire using simulated bridge packets, pause, solo Ace defeat and replay, cloud escapes, split victory and a return to Squadron Assault. Physical two-mouse play is unverified.
+
 ## v2.30 — Tatooine cloud ascent
 
 Based on [v2.29-trench.4](https://github.com/tomasgendron/falcon-missions/commit/2b63ab8db93df22793340f6458796b73fb065193).

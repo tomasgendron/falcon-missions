@@ -358,6 +358,101 @@ const { pathToFileURL } = require("node:url");
     await frame();
     assert.ok((await state()).won);
     await click("changeMission");
+    await click('missionChoices [data-id="pursuit"]');
+    await click('diffChoices [data-id="pilot"]');
+    await click("splitLaunchBtn");
+    const chase = () => p.evaluate(() => combat.pursuit());
+    await frame();
+    assert.equal((await chase()).phase, "Launch");
+    assert.ok((await chase()).altitude < 4);
+    await step(60);
+    await frame();
+    const wave = await chase();
+    assert.deepEqual(wave.facing, ["forward", "aft"]);
+    assert.ok(
+      wave.altitude >= 48 &&
+        wave.ties.length === 4 &&
+        wave.ties.every((t) => t[2] > 160),
+    );
+    await key("p");
+    await step(10);
+    assert.deepEqual(await chase(), wave);
+    await key("p");
+    await key("Space");
+    assert.deepEqual((await chase()).facing, ["aft", "aft"]);
+    await key("Space");
+    await packet("lower", { wheel: -120 });
+    assert.equal((await state()).helm.throttle, 9);
+    await key("w");
+    // Track an approaching TIE with only P2's independent mouse.
+    await p.evaluate(() => {
+      for (let i = 0; i < 60; i++) {
+        const { ties } = combat.pursuit();
+        const front = ties.find((a) => a[2] > 65);
+        if (!front) break;
+        const [x, y, z] = front;
+        const { yaw, pitch } = splitScreen.state().p2.spin;
+        packet({
+          type: "mouse",
+          id: "lower",
+          buttons: 1,
+          dx: Math.round((-Math.atan2(x, z) - yaw) * 345),
+          dy: Math.round((pitch - 0.078 - Math.atan2(y - 5, z)) * 300),
+        });
+        combat.step(0.05);
+      }
+    });
+    await packet("lower", { up: 1 });
+    await frame();
+    console.log("Rear gunner kills", (await chase()).kills);
+    assert.ok((await chase()).kills[1] > 0);
+    assert.equal((await dual()).p1.spin.yaw, 0);
+    await p.keyboard.down("ArrowUp");
+    await step(21);
+    await p.keyboard.up("ArrowUp");
+    await step(36);
+    await frame();
+    assert.equal((await chase()).phase, "In cloud");
+    await step(12);
+    assert.equal((await chase()).breaks, 1);
+    assert.deepEqual((await chase()).ties, []);
+    const evade = async () =>
+      p.evaluate(() => {
+        const key = (key, on) =>
+          window[on ? "onkeydown" : "onkeyup"]({ key, preventDefault() {} });
+        for (let i = 0; i < 1450 && !combat.state().over; i++) {
+          const t = combat.pursuit(),
+            dy = t.cloud - t.altitude;
+          key("ArrowUp", dy > 12);
+          key("ArrowDown", dy < -12);
+          key("q", i % 36 < 18);
+          key("e", i % 36 >= 18);
+          combat.step(0.1);
+        }
+        for (const k of ["ArrowUp", "ArrowDown", "q", "e"]) key(k, false);
+      });
+    await evade();
+    await frame();
+    assert.ok((await state()).won);
+    assert.equal((await chase()).breaks, 4);
+    await click("changeMission");
+    await click("modeTabSolo");
+    await click('diffChoices [data-id="ace"]');
+    await click("boardLaunchBtn");
+    await step(250);
+    await frame();
+    assert.ok((await state()).over && !(await state()).won);
+    await click("replay");
+    await evade();
+    await frame();
+    assert.equal((await chase()).breaks, 6);
+    assert.ok((await state()).won);
+    console.log(
+      "Cloudbreak liftoff, pursuit, rear gun, cloud cover, Ace loss and escape passed",
+    );
+    await click("changeMission");
+    await click("modeTabSplit");
+
     await click('missionChoices [data-id="squadron"]');
     await click("splitLaunchBtn");
     await frame();

@@ -52,7 +52,7 @@ function makeCloudNoise() {
 
 // March through the cloud deck in its own coordinate system. Cache the
 // stationary sky as a panorama, then sample only the windshield during ascent.
-function makeCloudDeck() {
+export function makeCloudDeck(pursuit = false) {
   const target = new T.WebGLRenderTarget(1024, 512, { depthBuffer: false });
   const rotation = new T.Matrix4();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
@@ -63,11 +63,15 @@ function makeCloudDeck() {
     lightDir: { value: new T.Vector3() },
     orientation: { value: new T.Matrix3() },
     scale: { value: new T.Vector2() },
+    worldDepth: { value: null },
+    depthRange: { value: new T.Vector2() },
+    bank: { value: new T.Vector2() },
   };
   const pass = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
       uniforms,
+      defines: pursuit ? { PURSUIT: 1 } : {},
       depthTest: false,
       depthWrite: false,
       vertexShader: `
@@ -81,14 +85,26 @@ function makeCloudDeck() {
       uniform vec3 eye,lightDir;
       uniform mat3 orientation;
       uniform vec2 scale;
+      #ifdef PURSUIT
+        uniform sampler2D worldDepth;
+        uniform vec2 depthRange,bank;
+      #endif
 
       float shape(vec3 p){
+        #ifdef PURSUIT
+        float edge=abs(p.z-bank.x);
+        float core=1.-smoothstep(bank.y*.55,bank.y,edge);
+        float layer=abs(p.y-1.55);
+        float cloud=texture(field,p*.32).r-.44-.45*layer;
+        return cloud+.15*core-.55*smoothstep(bank.y,bank.y+1.6,edge);
+        #else
         float profile=max((1.5-p.y)*.46,(p.y-1.5)*.29);
         // A clear patch over the pad, with a bank of cumulus across the departure path.
         float bank=smoothstep(2.9,4.65,-p.z)*(1.-smoothstep(5.8,7.9,-p.z));
         float clearing=1.-smoothstep(2.8,5.2,length(p.xz));
         float tower=1.-smoothstep(.27,1.,length((p-vec3(.45,1.64,-5.05))*vec3(.84,1.2,.54)));
         return texture(field,p*.34).r - .475 - profile + .075*bank - .245*clearing + .195*tower;
+        #endif
       }
       void main(){
         vec3 dir;
@@ -100,6 +116,12 @@ function makeCloudDeck() {
         vec2 slab=(vec2(.72,2.78)-eye.y)/dy;
         float start=max(0.,min(slab.x,slab.y));
         float end=min(19.,max(slab.x,slab.y));
+        #ifdef PURSUIT
+        // Stop at the first opaque surface, including the Falcon and its pursuers.
+        float depth=texture2D(worldDepth,st).r;
+        float viewZ=depthRange.x/mix(1.,depthRange.x/depthRange.y,depth);
+        end=min(end,viewZ*length(vec3((2.*st-1.)*scale,1.)));
+        #endif
         if(start>=end){gl_FragColor=vec4(0.);return;}
         vec3 seed=fract(gl_FragCoord.xyx*vec3(.1031,.103,.0973));
         seed+=dot(seed,seed.yzx+33.33);
@@ -117,7 +139,11 @@ function makeCloudDeck() {
             f+=(texture(field,p*1.57).r-.5)*.43+(texture(field,p*4.82).r-.5)*.155;
             float density=smoothstep(-.014,.144,f);
             density*=smoothstep(.72,.99,p.y)*(1.-smoothstep(2.4,2.78,p.y));
+            #ifdef PURSUIT
+            density*=.67*(1.-smoothstep(10.,16.,dist));
+            #else
             density*=1.-smoothstep(11.,19.,dist);
+            #endif
             if(density>.001){
               // Let soft shafts of light move through the near mist.
               float nearMist=1.-smoothstep(.12,.76,dist);
@@ -150,7 +176,13 @@ function makeCloudDeck() {
   let cached = false;
   return {
     texture: target.texture,
-    draw(renderer, cam, time, light, tilt) {
+    dispose() {
+      target.dispose();
+      pass.material.dispose();
+      pass.geometry.dispose();
+      uniforms.field.value.dispose();
+    },
+    draw(renderer, cam, time, light, tilt, route) {
       const pad = time === 0;
       if (pad && cached) return;
       const u = uniforms;
@@ -160,6 +192,14 @@ function makeCloudDeck() {
         climb + 0.082 * Math.max(0, time - 11) ** 2,
         -3.15 * climb,
       );
+      if (pursuit) {
+        const { unit, altitude, center, halfWidth, depth } = route;
+        u.eye.value.copy(cam.position).divideScalar(unit);
+        u.eye.value.y += 1.55 - altitude / unit;
+        u.bank.value.set(-center / unit, halfWidth / unit);
+        u.worldDepth.value = depth;
+        u.depthRange.value.set(cam.near / unit, cam.far / unit);
+      }
       u.lightDir.value.copy(light);
       u.panorama.value = pad;
       if (pad) target.setSize(1024, 512);
@@ -167,7 +207,7 @@ function makeCloudDeck() {
         const height = Math.min(
           420,
           renderer.domElement.height,
-          Math.sqrt(310000 / cam.aspect),
+          Math.sqrt((pursuit ? 185000 : 310000) / cam.aspect),
         );
         target.setSize(Math.ceil(height * cam.aspect), Math.ceil(height));
         cam.updateMatrixWorld();
