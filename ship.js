@@ -5,7 +5,7 @@ import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief } from "./trench.js";
-var GAME_VERSION = "v2.29-trench",
+var GAME_VERSION = "v2.29-trench.1",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -8194,6 +8194,19 @@ function beginTrench() {
     stations: split.active ? [split.p1, split.p2] : [soloStation],
     ships: {
       player: sized(player, falcon ? 13 : 9),
+      // Use the barrel profile in d2, in each rotating wing’s local frame.
+      muzzles: falcon
+        ? []
+        : player.userData.wings.map((wing) => {
+            const tip = new THREE.Object3D();
+            tip.position.set(
+              Math.sign(wing.position.x) * Sn.muzzleX,
+              Math.sign(wing.position.y) * Sn.muzzleY,
+              Sn.muzzleZ,
+            );
+            wing.add(tip);
+            return tip;
+          }),
       tie: sized(C2.clone(), 6.5),
     },
     controls: () => ({

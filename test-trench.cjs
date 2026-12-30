@@ -113,6 +113,50 @@ const { pathToFileURL } = require("node:url");
       "Pilot radio, pause, early miss, reacquisition, X-wing escape and scoring passed",
     );
     await click("replay");
+    // Fire from the four modelled barrels in level flight and during a bank.
+    await step(159);
+    await p.mouse.move(512, 320);
+    const shoot = async () => {
+      await p.mouse.down();
+      await frame();
+      await p.mouse.up();
+      const rays = (await run()).wingBolts;
+      assert.equal(rays.length, 4);
+      for (const { origin, tip, tail, dir } of rays) {
+        assert.ok(dir[2] < 0);
+        for (let i = 0; i < 3; i++) {
+          assert.ok(Math.abs(origin[i] - tip[i]) < 1e-5);
+          assert.ok(Math.abs(tail[i] - tip[i]) < 1e-5);
+        }
+      }
+      return rays;
+    };
+    const level = await shoot();
+    assert.equal(
+      new Set(
+        level.map(({ origin: [x, y] }) => Math.sign(x) + "," + Math.sign(y)),
+      ).size,
+      4,
+    );
+    // Opposing wing rays must intersect the same aim point.
+    const [a, b] = level;
+    const z =
+      a.origin[2] +
+      (b.origin[1] - a.origin[1]) / (a.dir[1] / a.dir[2] - b.dir[1] / b.dir[2]);
+    assert.ok(z < -10);
+    const atZ = ({ origin, dir }, k) =>
+      origin[k] + ((z - origin[2]) * dir[k]) / dir[2];
+    for (const ray of level)
+      for (const k of [0, 1])
+        assert.ok(Math.abs(atZ(ray, k) - atZ(a, k)) < 1e-4);
+    await step(16);
+    await p.keyboard.down("ArrowRight");
+    const bank = await shoot();
+    await p.keyboard.up("ArrowRight");
+    assert.ok(Math.abs(bank[0].origin[1] - level[0].origin[1]) > 0.1);
+    console.log(
+      "Four X-wing barrel origins, converging bolts and banked muzzle alignment passed",
+    );
     await step(1120);
     assert.equal((await state()).over, true);
     assert.equal((await state()).won, false);
@@ -127,6 +171,7 @@ const { pathToFileURL } = require("node:url");
     await packet("upper", { dx: 32, dy: 16, down: 1, buttons: 1 });
     await step(1);
     const first = await dual();
+    assert.deepEqual((await run()).wingBolts, []);
     assert.ok(
       first.p1.fireCool > 0 &&
         !first.p2.fireCool &&

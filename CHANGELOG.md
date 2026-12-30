@@ -1,5 +1,13 @@
 # Falcon Missions changelog
 
+## v2.29-trench.1 — X-wing wingtip lasers
+
+Based on [v2.29-trench](https://github.com/tomasgendron/falcon-missions/commit/fd06539591191d01d19cdafedb4925e750ab4aa5).
+
+- In the trench mission each X-wing volley now starts at the four cannon tips and converges on the selected aim point. Each muzzle flash follows the wing pivot as the ship banks. The four paths share one hit, damage and accuracy event per volley. Cadence, sound selection and Falcon turret fire are unchanged.
+- Keep the muzzle anchors in wing-local coordinates using the same Sn dimensions as the barrel geometry. test-trench.cjs checks all four origins, visible trail alignment in level and banked flight, convergence and isolation from split-screen gunfire.
+
+
 ## v2.29-trench — Death Star trench run
 
 Based on [v2.29-exploration](https://github.com/tomasgendron/falcon-missions/commit/3440ec5458c05629df1e2623e1c70ad9c2d35d98).

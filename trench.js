@@ -606,6 +606,46 @@ export function createTrench({
     hit(amount);
     if (m.t > 16 && m.t < 88 && !warning) once(6, true, 1);
   }
+  const cannonLights = ships.muzzles.map((tip) => glow(tip, 0xff301a, 0));
+  const hotRed = mat(0xff251d);
+  const laserHalo = mat(0xff170b, false, {
+    transparent: true,
+    opacity: 0.32,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  });
+  function fireWingVolley(point) {
+    // Independent paths, one damage and accuracy event per trigger pulse.
+    const volley = { hit: false };
+    for (const muzzle of ships.muzzles) {
+      const g = group(),
+        origin = muzzle.getWorldPosition(new V());
+      const dir = point.clone().sub(origin).normalize();
+      g.position.copy(origin);
+      // The group is the leading edge. Its positive Z axis points back to the barrel.
+      box(g, laserHalo, 0, 0, 0.5, 0.25, 0.25, 1);
+      box(g, hotRed, 0, 0, 0.5, 0.13, 0.13, 1);
+      glow(g, 0xff251a, 0.7);
+      bolts.push({
+        g,
+        dir,
+        enemy: false,
+        side: 0,
+        life: 1.45,
+        muzzle,
+        origin,
+        volley,
+      });
+    }
+  }
+  function stretchWingBolt(b, head) {
+    // Let the tail clear the moving muzzle before the whole pulse flies free.
+    const tail = b.muzzle.getWorldPosition(tracker);
+    const span = tail.distanceTo(head);
+    if (span > 32) tail.copy(head).sub(b.dir);
+    b.g.lookAt(tail);
+    b.g.scale.z = Math.min(32, span);
+  }
   function fire(enemy, origin, dir, side = 0) {
     const g = group();
     g.position.copy(origin);
@@ -625,11 +665,15 @@ export function createTrench({
         old = p.clone();
       p.addScaledVector(b.dir, dt * (b.enemy ? 160 : 460));
       p.z += advance;
+      if (b.muzzle) stretchWingBolt(b, p);
       const path = new T.Line3(old, p);
       const touches = (point, r) =>
         path.closestPointToPoint(point, true, tracker).distanceTo(point) < r;
       let remove =
-        (b.life -= dt) < 0 || Math.abs(p.x) > width || Math.abs(p.y) > 27;
+        b.volley?.hit ||
+        (b.life -= dt) < 0 ||
+        Math.abs(p.x) > width ||
+        Math.abs(p.y) > 27;
       // A surviving bulkhead stops fire on either side of the opening.
       for (const gate of gates) {
         const z = travel - gate.at;
@@ -652,6 +696,7 @@ export function createTrench({
       } else {
         for (let t of targets)
           if (t.g.visible && t.hp > 0 && touches(t.g.position, t.radius)) {
+            if (b.volley) b.volley.hit = true;
             m.hits++;
             m.score += 20;
             remove = true;
@@ -808,16 +853,19 @@ export function createTrench({
     if (fireEnabled && (s.trigger || s.tapped) && s.fireCool <= 0) {
       s.fireCool = falcon ? 0.22 : 0.132;
       m.shots++;
-      const origin = pos.clone();
-      origin.y += dual ? (slot ? -2 : 2) : 0;
       const point =
         target && assist
           ? target.g.position
           : ray.ray.at(target ? best : 190, new V());
-      fire(false, origin, point.clone().sub(origin).normalize(), slot);
+      if (falcon) {
+        const origin = pos.clone();
+        origin.y += dual ? (slot ? -2 : 2) : 0;
+        fire(false, origin, point.clone().sub(origin).normalize(), slot);
+      } else fireWingVolley(point);
       sound.gun();
       v.kick = 0.1;
     }
+    for (const light of cannonLights) light.scale.setScalar(v.kick * 9);
     s.tapped = false;
   }
   // Continue the trench beyond the detailed tile range into blue haze.
@@ -1469,6 +1517,14 @@ export function createTrench({
       history: [...radio.history],
       pairs: m.torpedoes,
       bolts: bolts.length,
+      wingBolts: bolts
+        .filter((b) => b.muzzle)
+        .map((b) => ({
+          origin: b.origin.toArray(),
+          dir: b.dir.toArray(),
+          tail: b.g.localToWorld(new V(0, 0, 1)).toArray(),
+          tip: b.muzzle.getWorldPosition(new V()).toArray(),
+        })),
       live: targets.filter((t) => t.g.visible).length,
     }),
   };
