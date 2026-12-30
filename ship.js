@@ -5,7 +5,7 @@ import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.29-trench.3",
+var GAME_VERSION = "v2.29-trench.4",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -10812,7 +10812,8 @@ function kr() {
         ? " Fly the X-wing; the Falcon fights alongside you."
         : " Man the Falcon's turret.")));
   if (s.id === "trench") {
-    $("briefText").textContent = s.brief + " " + trenchBrief(choice.diff);
+    $("briefText").textContent =
+      s.brief + " " + trenchBrief(choice.diff, lobbyMode === "split");
     $("briefGoal").textContent =
       (choice.ship === "xwing"
         ? "Mouse or arrows steer • C cockpit/chase"

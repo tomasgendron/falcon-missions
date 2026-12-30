@@ -1,5 +1,14 @@
 # Falcon Missions changelog
 
+## v2.29-trench.4 — Forward and rear defence in two-mouse Trench Run
+
+Based on [v2.29-trench.3](https://github.com/tomasgendron/falcon-missions/commit/22d8575da9d21c0e66cdf1f63043275db626a1bc).
+
+- In local two-player Falcon Trench Run, P1 starts looking forward and P2 looks aft. Each turret still turns through 360°. The heading, radar, sight, warning and gunfire follow each player's view. Helm controls and mouse pairing are unchanged.
+- The aft gunner now sees a full stretch of trench. Rear TIEs start about 380 m back and fire as they close in. Guided missiles launch up to 390 m behind, with shorter distances between closely spaced gates. Cadet, Pilot, Veteran and Ace have 4/6, 8/12, 11/16 and 14/22 rear fighters respectively, including the initial frontal interceptor in each total. Two thirds of missiles come from behind. Solo runs and other missions keep their existing layouts.
+- trench.js applies the lower turret's initial bearing at camera and radar time, leaving both raw mouse spins independent. Aft missiles account for ship speed in closing speed and aim assist. At full throttle, missiles close equally fast from either side. The incoming screen coordinates in combat.trench() use the starting station for each direction.
+- Browser checks in test-trench.cjs use simulated mouse bridge packets to verify the starting headings, rear launch range, opposing fire, both stations' interceptions, shared helm, Pilot and Ace escapes and return to another split mission. Physical two-mouse play remains unverified.
+
 ## v2.29-trench.3 — Missile defence and head-on TIE runs
 
 Based on [v2.29-trench.2](https://github.com/tomasgendron/falcon-missions/commit/b23a0e4023862a7e181c13dd4b4a46b0b3e96d0e).

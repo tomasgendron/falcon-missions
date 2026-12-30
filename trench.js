@@ -47,12 +47,14 @@ export function threatSummary(id) {
     " missiles"
   );
 }
-export const trenchBrief = (id) => {
+export const trenchBrief = (id, split = false) => {
   const pairs = levels[id][2];
   return (
     "Shoot incoming missiles inside the amber diamonds. " +
     (opposition[id].hp === 2 ? "Each takes two hits. " : "") +
-    "Watch for head-on TIEs. " +
+    (split
+      ? "P1 faces forward, P2 aft. Both turrets rotate 360°. Expect most attacks from behind. "
+      : "Watch for head-on TIEs. ") +
     pairs +
     " torpedo " +
     (pairs === 1 ? "pair" : "pairs") +
@@ -317,6 +319,7 @@ export function createTrench({
       ),
     ),
   );
+  if (dual) stars.add(stars.children[0].clone().rotateY(Math.PI));
   const streaks = group();
   for (let i = 0; i < 90; i++) {
     const a = rnd() * TAU,
@@ -411,6 +414,13 @@ export function createTrench({
       section.add(batch);
     }
   }
+  // Extend the detailed trench behind the lower turret.
+  if (dual)
+    for (const original of sections.slice(0, 3)) {
+      const copy = original.clone();
+      floor.add(copy);
+      sections.push(copy);
+    }
   // Objects are positioned relative to the player to keep precision at speed.
   const gates = [],
     targets = [],
@@ -808,11 +818,19 @@ export function createTrench({
       }
     }
   }
-  // Trigger in open segments just beyond a gate. An attack can never start
+  // Trigger in open segments with sufficient room on the launch side. An attack can never start
   // behind a solid bulkhead. Once launched, it keeps closing at zero throttle.
   const missiles = [],
     attackers = [],
-    defence = { intercepted: 0, impacts: 0, frontShots: 0, frontKills: 0 };
+    defence = {
+      intercepted: 0,
+      impacts: 0,
+      frontShots: 0,
+      frontKills: 0,
+      aftShots: 0,
+      aftKills: 0,
+      aftIntercepted: 0,
+    };
   const shell = geo(new T.CylinderGeometry(0.45, 0.53, 3.2, 12));
   const cone = geo(new T.ConeGeometry(0.5, 1.2, 12));
   const casing = mat(0xc8c8bd, true),
@@ -838,13 +856,33 @@ export function createTrench({
     const start = segment ? route[segment - 1] : 0,
       end = route[segment];
     const paired = segment === threats.missiles[i - 1];
-    const at = start + (segment === 0 ? 160 : 70) + (paired ? 68 : 0);
-    const range = Math.min(355, end - at - 35);
+
+    // Each Ace pair sends its first missile forward and second aft.
+    // Segment 5 adds the fifth frontal attack. On other levels send two
+    // of every three missiles up the trench from behind.
+    const aft =
+      dual &&
+      (threats.hp === 2
+        ? segment !== threats.missiles[i + 1] && segment !== 5
+        : i % 3 !== 1);
+    let at = start + (segment === 0 ? 160 : 70) + (paired ? 68 : 0);
+    let range = Math.min(355, end - at - 35);
+    if (aft) {
+      // Leave room to close before the next gate at full throttle.
+      range = Math.min(
+        390,
+        (end - start - 50) / (1 + speed / (speed + threats.speed)),
+      );
+      at = segment ? start + range + 22 : 350;
+    }
     const g = missileShape();
     g.visible = false;
     const t = {
       g,
       missile: true,
+      aft,
+      sign: aft ? 1 : -1,
+      speed: threats.speed + (aft ? 2 * speed : 0),
       at,
       range,
       hp: threats.hp,
@@ -880,24 +918,53 @@ export function createTrench({
     attackers.push(t);
     targets.push(t);
   }
+
+  const pursuers = [];
+  if (dual) {
+    // Redistribute the existing fighters without changing mission totals.
+    for (const t of targets) {
+      if (!t.tie || t.intercept || (t.front && attackers.indexOf(t) % 3 !== 1))
+        continue;
+      pursuers.push(t);
+    }
+    let prior = -1;
+    pursuers.forEach((t, i) => {
+      const segment = Math.floor((i * route.length) / pursuers.length);
+      const start = segment ? route[segment - 1] : 0;
+      const second = segment === prior;
+      prior = segment;
+      const range = Math.min(380, route[segment] - start - (second ? 165 : 70));
+      Object.assign(t, {
+        aft: true,
+        front: false,
+        range,
+        at: i === 0 ? 100 : start + range + (second ? 130 : 22),
+        lift: i % 2 ? 1 : -1,
+        side: i % 2 ? -1 : 1,
+        flown: 0,
+        previous: new V(),
+        cool: 0.2,
+      });
+    });
+  }
   let warningBeep = 0;
   function advanceMissile(t, dt) {
     const g = t.g,
       p = g.position;
     if (!g.visible) {
-      p.set(t.side * (width - 5), t.lift * 12, -t.range);
+      p.set(t.side * (width - 5), t.lift * 12, t.sign * t.range);
       g.visible = true;
       warningBeep = 0;
     }
     t.previous.copy(p);
-    const closing = runSpeed + threats.speed;
+    const closing = t.speed - t.sign * runSpeed;
     // Keep steering on final approach. Scale the remaining offset by range.
-    const fraction = Math.max(0, 1 - (closing * dt) / -p.z);
-    p.z += closing * dt;
+    const fraction = Math.max(0, 1 - (closing * dt) / Math.abs(p.z));
+    p.z -= t.sign * closing * dt;
     const gain = 1 - Math.pow(fraction, 0.55);
     p.x = lerp(p.x, pos.x, gain);
     p.y = lerp(p.y, pos.y, gain);
-    t.eta = Math.max(0, -p.z / closing);
+    t.eta = Math.max(0, (t.sign * p.z) / closing);
     g.lookAt(pos);
     g.rotateZ(m.t * 4);
   }
@@ -906,11 +973,11 @@ export function createTrench({
     let nearest = Infinity;
     for (const t of missiles) {
       if (!t.g.visible) continue;
-      if (t.g.position.z >= -2.5) {
+      if (t.sign * t.g.position.z <= 2.5) {
         t.g.visible = false;
         t.hp = 0;
         defence.impacts++;
-        burst(pos.clone().add(new V(0, 0, -8)), 1.4);
+        burst(pos.clone().add(new V(0, 0, t.sign * 8)), 1.4);
         sound.blast(0.7, 0.72);
         damageShip(threats.damage, true);
         msg = "Missile hit";
@@ -923,41 +990,61 @@ export function createTrench({
       warningBeep = clamp(nearest * 0.25, 0.16, 0.65);
     }
   }
-  function flyHeadOn(t, dt) {
-    const p = t.g.position;
+  function flyAttack(t, dt) {
+    // sign points along the attack toward the ship.
+    const p = t.g.position,
+      sign = t.aft ? -1 : 1,
+      range = t.range ?? 300;
     if (!t.g.visible) {
       t.g.visible = true;
-      p.set(t.side * (width - 7), t.lift * 11, -300);
+      p.set(t.side * (width - 7), t.lift * 11, -sign * range);
     }
     t.previous.copy(p);
-    t.flown += dt * (runSpeed + 54 + accuracy * 36);
-    const approach = smoothstep(t.flown, 0, 213);
-    const evade = smoothstep(t.flown, 224, 310);
+    t.flown +=
+      dt *
+      (t.aft ? 190 + accuracy * 26 - runSpeed : runSpeed + 54 + accuracy * 36);
+    const approach = smoothstep(t.flown, 0, range - 87);
+    const evade = smoothstep(t.flown, range - 76, range + 10);
     const x = lerp(t.side * (width - 7), pos.x * 0.65 + t.side * 4, approach);
     p.set(
       lerp(x, t.side * (width - 6), evade),
       lerp(t.lift * 11, pos.y * 0.64, approach) + evade * t.lift * 6,
-      t.flown - 300,
+      sign * (t.flown - range),
     );
-    if (p.z > 95) {
+    // A pursuing fighter can follow the Falcon through the next gate.
+    if (t.aft) {
+      for (const gate of gates) {
+        const gap = Math.abs(travel - gate.at - p.z);
+        if (gap < 82) p.y = lerp(-gate.side * 11, p.y, smoothstep(gap, 12, 82));
+      }
+    }
+    if (sign * p.z > 95) {
       t.g.visible = false;
       t.hp = 0;
       return;
     }
-    if (p.z < -76) t.g.lookAt(pos);
-    else t.g.lookAt(p.clone().add(new V(t.side * 0.65 * (1 - evade), 0, 1)));
+    if (sign * p.z < -76) t.g.lookAt(pos);
+    else t.g.lookAt(p.clone().add(new V(t.side * 0.65 * (1 - evade), 0, sign)));
     t.g.rotateZ(t.side * (0.18 * Math.sin(t.flown * 0.025) + 0.73 * evade));
-    if (p.z > -76 || p.z < -256 || (t.cool -= dt) > 0) return;
+    if (sign * p.z > -76 || sign * p.z < -256 || (t.cool -= dt) > 0) return;
     t.cool = 1.06 - 0.69 * accuracy;
     const spread = 1.8 + (1 - accuracy) * 9;
     dest.copy(pos);
     dest.x += (rnd() - 0.5) * spread;
     dest.y += (rnd() - 0.5) * spread;
-    dest.z -= (runSpeed * -p.z) / (160 + runSpeed);
+    // Compensate for scrolling so aft bolts can catch the ship.
+    const velocity = t.aft ? 160 + 2 * speed : 160;
+    dest.z -= (runSpeed * Math.abs(p.z)) / (velocity + sign * runSpeed);
     const dir = dest.sub(p).normalize();
-    for (const sign of [-1, 1])
-      fire(true, p.clone().add(new V(sign * 0.5, -0.45, 1)), dir);
-    defence.frontShots++;
+    for (const side of [-1, 1])
+      fire(
+        true,
+        p.clone().add(new V(side * 0.5, -0.45, sign)),
+        dir,
+        0,
+        velocity,
+      );
+    defence[t.aft ? "aftShots" : "frontShots"]++;
     sound.enemy();
   }
 
@@ -1065,7 +1152,7 @@ export function createTrench({
     b.g.lookAt(tail);
     b.g.scale.z = Math.min(32, span);
   }
-  function fire(enemy, origin, dir, side = 0) {
+  function fire(enemy, origin, dir, side = 0, velocity = enemy ? 160 : 460) {
     const g = group();
     g.position.copy(origin);
     g.lookAt(origin.clone().add(dir));
@@ -1073,14 +1160,14 @@ export function createTrench({
       tracer(g, enemy, side, 7);
       glow(g, enemy ? 0x86ff7d : 0xff5327, 1.05, side, 0, 7);
     }
-    bolts.push({ g, dir: dir.clone(), enemy, side, life: 1.45 });
+    bolts.push({ g, dir: dir.clone(), enemy, side, velocity, life: 1.45 });
   }
   function simulateBolts(dt, advance) {
     for (let i = bolts.length - 1; i >= 0; i--) {
       let b = bolts[i],
         p = b.g.position,
         old = p.clone();
-      p.addScaledVector(b.dir, dt * (b.enemy ? 160 : 460));
+      p.addScaledVector(b.dir, dt * (b.velocity ?? 460));
       p.z += advance;
       if (b.muzzle) stretchWingBolt(b, p);
       const path = new T.Line3(old, p);
@@ -1130,10 +1217,12 @@ export function createTrench({
               m.score += t.missile ? 130 : t.tie ? 180 : 85;
               if (t.missile) {
                 defence.intercepted++;
+                if (t.aft) defence.aftIntercepted++;
                 msg = "Missile intercepted  +150";
                 msgTime = 0.75;
               }
               if (t.front) defence.frontKills++;
+              if (t.aft && t.tie) defence.aftKills++;
               if (t.tie) {
                 m.kills++;
                 m.killsByPlayer++;
@@ -1157,13 +1246,13 @@ export function createTrench({
       const g = t.g,
         p = g.position,
         z = travel - t.at;
-      if (t.missile || t.front) {
+      if (t.missile || t.front || t.aft) {
         if (!combat || z < 0 || t.hp <= 0) {
           g.visible = false;
           continue;
         }
         if (t.missile) advanceMissile(t, dt);
-        else flyHeadOn(t, dt);
+        else flyAttack(t, dt);
         continue;
       }
       g.visible =
@@ -1220,13 +1309,17 @@ export function createTrench({
       return lerp(a.y, b.y, (z - a.z) / (b.z - a.z)) * side > -1;
     });
   }
+  // Keep raw mouse offsets independent of each station’s initial bearing.
+  const viewYaw = (v) =>
+    (v.s.spin?.yaw || 0) + (dual && v.slot === 1 ? Math.PI : 0);
+  const facesAft = (v) => Math.cos(viewYaw(v)) < 0;
   function gunView(v, dt, fireEnabled) {
     const { cam, s, slot } = v;
     v.kick = Math.max(0, v.kick - dt);
     const firstPerson = inCockpit();
     setView(v, firstPerson);
     const spin = falcon ? s.spin : null;
-    const yaw = spin?.yaw || 0,
+    const yaw = viewYaw(v),
       pitch = spin?.pitch || 0;
     const turn = dual ? 0 : clamp(-pos.x * 0.003, -0.1, 0.1);
     cam.position.copy(pos);
@@ -1250,8 +1343,8 @@ export function createTrench({
     cam.rotation.set(
       pitch -
         (dual ? 0 : 0.047) -
-        0.42 * (1 - smoothstep(travel, -960, -180)) +
-        pull,
+        (dual ? Math.cos(yaw) : 1) *
+          (0.42 * (1 - smoothstep(travel, -960, -180)) - pull),
       -yaw,
       turn,
       "YXZ",
@@ -1312,13 +1405,13 @@ export function createTrench({
         const lead =
           1 -
           Math.pow(
-            1 - (runSpeed + threats.speed) / (460 + threats.speed),
+            1 - (target.speed - target.sign * runSpeed) / (460 + target.speed),
             0.55,
           );
         point.copy(target.g.position);
         point.x = lerp(point.x, pos.x, lead);
         point.y = lerp(point.y, pos.y, lead);
-        point.z *= 460 / (460 + threats.speed);
+        point.z *= 460 / (460 + target.speed);
       }
       if (falcon) {
         const origin = pos.clone();
@@ -1346,21 +1439,25 @@ export function createTrench({
   const deck = mat(0xc6cad2, true, { map: deckMap });
   for (const side of [-1, 1])
     box(horizon, deck, side * (width + 524), 14, -350, 1048, 12, 1800);
-  box(horizon, black, 0, 0, -1380, 2 * width, 50, 3);
-  box(horizon, black, 0, -36, -900, 1600, 22, 1000);
+  const farWalls = group(horizon);
+  box(farWalls, black, 0, 0, -1380, 2 * width, 50, 3);
+  box(farWalls, black, 0, -36, -900, 1600, 22, 1000);
   for (const side of [-1, 1])
-    box(horizon, black, (width + 350) * side, 0, -900, 700, 50, 1000);
+    box(farWalls, black, (width + 350) * side, 0, -900, 700, 50, 1000);
+  if (dual) {
+    horizon.add(farWalls.clone().rotateY(Math.PI));
+  }
   function geometry() {
     const sectionBase = Math.floor(travel / tile);
     horizon.visible = travel > -675 && phase !== "Detonation";
     sections.forEach((g, i) => {
-      const idx = sectionBase - 1 + i;
+      const idx = sectionBase - (dual ? 4 : 1) + i;
       g.position.z = travel - idx * tile;
-      g.visible = idx >= -2;
+      g.visible = dual || idx >= -2;
     });
     for (const { at, g } of gates) {
       g.position.z = travel - at;
-      g.visible = g.position.z > -550 && g.position.z < 4;
+      g.visible = g.position.z > -550 && g.position.z < (dual ? 550 : 4);
     }
     port.position.z = travel - distance;
     port.visible = Math.abs(port.position.z) < 740;
@@ -1742,7 +1839,7 @@ export function createTrench({
               fill(a - 7 + i * 8, b + radius + 4, 6, 3, color);
           continue;
         }
-        if (t.front && t.g.position.z < -76)
+        if ((t.front && t.g.position.z < -76) || (t.aft && t.g.position.z > 76))
           text("TIE", a, b - r - 6, 11, danger);
         for (let s of [-1, 1]) {
           line(a + s * r, b - 6, a + s * r, b + 6, danger, 1.6);
@@ -1821,7 +1918,8 @@ export function createTrench({
     }
     if (dual)
       text(
-        v.slot ? "P2  /  LOWER" : "P1  /  UPPER",
+        (v.slot ? "P2 LOWER" : "P1 UPPER") +
+          (facesAft(v) ? " · AFT" : " · FWD"),
         18,
         101,
         12,
@@ -1897,7 +1995,8 @@ export function createTrench({
       .filter((t) => t.g.visible)
       .sort((a, b) => a.eta - b.eta);
     if (incoming.length) {
-      const t = incoming[0],
+      const t =
+          (dual && incoming.find((m) => m.aft === facesAft(v))) || incoming[0],
         shade = t.eta < 0.85 ? danger : gold;
       const direction = tracker.copy(t.g.position).project(v.cam);
       const offscreen =
@@ -1905,14 +2004,20 @@ export function createTrench({
         direction.z < 0 ||
         Math.abs(direction.x) > 1 ||
         Math.abs(direction.y) > 0.74;
-      const action = offscreen ? "FACE FRONT" : "SHOOT";
+      const action = offscreen ? (dual ? "INBOUND" : "FACE FRONT") : "SHOOT";
       const label =
-        (incoming.length > 1 ? "2 MISSILES" : "MISSILE") +
+        (dual
+          ? t.aft
+            ? "AFT MISSILE"
+            : "FWD MISSILE"
+          : incoming.length > 1
+            ? "2 MISSILES"
+            : "MISSILE") +
         " · " +
         t.eta.toFixed(1) +
         "s · " +
         action;
-      const bannerY = dual && w < 476 ? 151 : 85;
+      const bannerY = dual && w < 510 ? 151 : 85;
       fill(cx - 118, bannerY, 236, 23, "#140b07ec");
       text(label, cx, bannerY + 17, 14, shade);
     }
@@ -1929,7 +2034,7 @@ export function createTrench({
     if (w > 420 && h > 485) {
       circle(radarX, radarY, 30, "#9edbee99");
       line(20, radarY, 76, radarY, "#9edbee77");
-      const yaw = v.s.spin?.yaw || 0;
+      const yaw = viewYaw(v);
       for (const t of targets)
         if (t.g.visible && (t.tie || t.missile)) {
           let d = tracker
@@ -2056,16 +2161,24 @@ export function createTrench({
           tip: b.muzzle.getWorldPosition(new V()).toArray(),
         })),
       defence: { ...defence },
+      facing: views.map((v) => (facesAft(v) ? "aft" : "forward")),
+      rear: pursuers
+        .filter((t) => t.g.visible)
+        .map((t) => t.g.position.toArray()),
       incoming: missiles
         .filter((t) => t.g.visible)
         .map((t) => ({
           eta: t.eta,
+          aft: t.aft,
           position: t.g.position.toArray(),
           hp: t.hp,
-          screen: t.g.position.clone().project(views[0].cam).toArray(),
+          screen: t.g.position
+            .clone()
+            .project(views[t.aft ? 1 : 0].cam)
+            .toArray(),
         })),
       frontal: attackers
-        .filter((t) => t.g.visible)
+        .filter((t) => t.front && t.g.visible)
         .map((t) => t.g.position.toArray()),
       live: targets.filter((t) => t.g.visible).length,
     }),

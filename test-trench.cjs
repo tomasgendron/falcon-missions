@@ -66,13 +66,18 @@ const { pathToFileURL } = require("node:url");
           function track(t) {
             const [x, y] = t.incoming[0]?.screen ?? [0, 0];
             if (split) {
-              window.packet({
-                type: "mouse",
-                id: "upper",
-                buttons: 1,
-                dx: Math.round(x * innerWidth * 0.16),
-                dy: Math.round(-y * innerHeight * 0.31),
-              });
+              for (const id of ["upper", "lower"]) {
+                const [x, y] = t.incoming.find(
+                  (m) => m.aft === (id === "lower"),
+                )?.screen ?? [0, 0];
+                window.packet({
+                  type: "mouse",
+                  id,
+                  buttons: 1,
+                  dx: Math.round(x * innerWidth * 0.16),
+                  dy: Math.round(-y * innerHeight * 0.31),
+                });
+              }
             } else {
               gun.onpointermove({
                 clientX: ((1 + x / 0.87) * innerWidth) / 2,
@@ -103,7 +108,8 @@ const { pathToFileURL } = require("node:url");
             combat.step(0.1);
           }
           if (split)
-            window.packet({ type: "mouse", id: "upper", buttons: 0, up: 1 });
+            for (const id of ["upper", "lower"])
+              window.packet({ type: "mouse", id, buttons: 0, up: 1 });
           else
             window.dispatchEvent(new PointerEvent("pointerup", { button: 0 }));
         },
@@ -273,7 +279,13 @@ const { pathToFileURL } = require("node:url");
     await packet("upper", { down: 1 });
     await packet("lower", { down: 1 });
     await click("splitLaunchBtn");
-    await step(150);
+    await fly(105, false);
+    assert.deepEqual((await run()).facing, ["forward", "aft"]);
+    assert.ok((await run()).rear[0][2] > 350);
+    await fly(350, false);
+    const tail = await run();
+    assert.ok(tail.defence.aftShots > 0);
+    assert.ok(tail.incoming[0].aft && tail.incoming[0].position[2] > 360);
     await frame();
     assert.equal((await dual()).active, true);
     await key("c");
@@ -307,7 +319,13 @@ const { pathToFileURL } = require("node:url");
     await packet("lower", { up: 2 });
     await key("w");
     await fly(7710);
-    assert.ok((await run()).defence.intercepted >= 4);
+    const splitDefence = (await run()).defence;
+    console.log("Split defence", splitDefence);
+    assert.ok(
+      splitDefence.aftIntercepted >= 3 &&
+        splitDefence.intercepted > splitDefence.aftIntercepted &&
+        splitDefence.frontShots > 0,
+    );
     await frame();
     assert.ok((await run()).armed);
     await key("Space");
@@ -320,6 +338,25 @@ const { pathToFileURL } = require("node:url");
     console.log(
       "Trench split pairing, independent gun cameras and triggers, wheel helm and victory passed",
     );
+    await click("changeMission");
+    await click('diffChoices [data-id="ace"]');
+    await click("splitLaunchBtn");
+    await fly(7710);
+    const aceSplit = await run();
+    assert.equal(aceSplit.defence.aftIntercepted, 10);
+    assert.equal(aceSplit.defence.intercepted, 15);
+    assert.ok(aceSplit.defence.aftKills > 0 && aceSplit.defence.frontShots > 0);
+    console.log(
+      "Ace split interception of ten aft and five frontal missiles passed",
+    );
+    assert.ok(aceSplit.armed);
+    await key("Space");
+    await step(23);
+    await p.keyboard.down("d");
+    await step(124);
+    await p.keyboard.up("d");
+    await frame();
+    assert.ok((await state()).won);
     await click("changeMission");
     await click('missionChoices [data-id="squadron"]');
     await click("splitLaunchBtn");
