@@ -96,6 +96,7 @@ function makeRadio(bus) {
 }
 
 export function createTrench({
+  getView,
   renderer,
   sortie: m,
   helm,
@@ -122,6 +123,7 @@ export function createTrench({
   hud.id = "runFlight";
   document.body.append(hud);
   document.body.classList.add("trench");
+  document.body.classList.toggle("trenchXWing", !falcon);
   let seed = 152;
   const rnd = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -470,6 +472,176 @@ export function createTrench({
     kick: 0,
     sight: new T.Vector2(),
   }));
+  // Camera-mounted cockpit. Its instruments and the HUD read the same flight state.
+  function makeCockpit(cam) {
+    scene.add(cam);
+    const frame = group(cam);
+    frame.visible = false;
+    const graphite = mat(0x151922, true),
+      rubber = mat(0x080c11, true),
+      steel = mat(0x485666, true),
+      aluminum = mat(0x9b9c9b, true);
+    const screens = mat(0x04131b),
+      signal = mat(0xff572d),
+      brass = mat(0xffb040);
+    // A short section of the nose seen through the glass, below the gunsight.
+    const nose = group(frame);
+    box(nose, aluminum, 0, -0.74, -2.62, 0.54, 0.21, 2.44);
+    box(nose, graphite, 0, -0.632, -2.61, 0.32, 0.008, 1.88);
+    for (let i = 0; i < 6; i++)
+      box(nose, steel, 0, -0.624, -2.1 - i * 0.22, 0.28, 0.014, 0.17);
+    for (const side of [-1, 1]) {
+      box(nose, steel, side * 0.25, -0.68, -2.62, 0.025, 0.13, 2.42);
+      const rail = group(frame);
+      rail.position.set(side * 1.18, 0.09, -1.52);
+      rail.rotation.z = -side * 0.43;
+      box(rail, rubber, 0, 0, 0, 0.117, 2.85, 0.12);
+      box(rail, steel, 0, 0, 0.061, 0.087, 2.84, 0.028);
+      box(rail, graphite, 0, 0, 0.08, 0.072, 2.84, 0.017);
+      box(rail, aluminum, side * 0.039, 0, 0.081, 0.005, 2.84, 0.008);
+      for (let i = -3; i <= 3; i++) {
+        box(rail, rubber, 0, i * 0.35, 0.09, 0.098, 0.065, 0.02);
+        mesh(rail, ball, steel, 0, i * 0.35, 0.102, 0.014);
+      }
+      const sill = group(frame);
+      sill.position.set(side * 1.07, -0.52, -1.16);
+      sill.rotation.z = side * 0.28;
+      box(sill, graphite, 0, 0, 0, 1.24, 0.19, 0.3);
+      box(sill, steel, 0, 0.102, -0.04, 1.21, 0.036, 0.09);
+      box(sill, rubber, 0, 0.131, -0.04, 1.24, 0.03, 0.09);
+      for (let i = 0; i < 9; i++)
+        box(
+          sill,
+          i === 2 ? brass : steel,
+          (i - 4) * 0.08,
+          0.01,
+          0.155,
+          0.05,
+          0.024,
+          0.015,
+        );
+    }
+    box(frame, rubber, 0, -0.64, -1.1, 1.44, 0.44, 0.21);
+    box(frame, steel, 0, -0.45, -1.1, 1.42, 0.05, 0.22);
+    box(frame, graphite, 0, -0.438, -1.08, 1.46, 0.047, 0.23);
+    box(frame, graphite, 0, -0.72, -0.99, 2.7, 0.35, 0.08);
+    const gauges = [];
+    for (const side of [-1, 1]) {
+      const bank = group(frame);
+      bank.position.set(side * 0.444, -0.582, -0.982);
+      bank.rotation.y = -side * 0.14;
+      box(bank, steel, 0, 0, 0, 0.405, 0.203, 0.038);
+      box(bank, rubber, 0, 0, 0.022, 0.395, 0.192, 0.02);
+      for (let j = 0; j < 3; j++)
+        for (let i = 0; i < 8; i++) {
+          const x = (i - 3.5) * 0.045,
+            y = 0.055 - j * 0.055;
+          box(bank, graphite, x, y, 0.04, 0.038, 0.043, 0.016);
+          if (j === 0)
+            gauges.push({
+              side,
+              i,
+              light: box(
+                bank,
+                side < 0 ? blue : brass,
+                x,
+                y,
+                0.051,
+                0.029,
+                0.016,
+                0.007,
+              ),
+            });
+          else
+            box(
+              bank,
+              (j * 9 + i + side) % 4 === 0 ? signal : i % 3 ? steel : white,
+              x,
+              y,
+              0.051,
+              0.023,
+              0.012,
+              0.012,
+            );
+        }
+    }
+    box(frame, graphite, 0, -0.57, -0.962, 0.42, 0.309, 0.05);
+    box(frame, steel, 0, -0.559, -0.93, 0.355, 0.239, 0.012);
+    box(frame, screens, 0, -0.559, -0.92, 0.338, 0.224, 0.012);
+    const dial = group(frame);
+    dial.position.set(0, -0.53, -0.909);
+    for (const side of [-1, 1]) {
+      box(dial, blue, side * 0.096, 0, 0, 0.09, 0.004, 0.005);
+      box(dial, blue, side * 0.043, 0, 0, 0.003, 0.055, 0.006);
+    }
+    for (let i = 0; i < 9; i++)
+      box(
+        frame,
+        blue,
+        (i - 4) * 0.034,
+        -0.481,
+        -0.909,
+        0.003,
+        i % 2 ? 0.015 : 0.009,
+        0.004,
+      );
+    const marks = mesh(dial, ring, amber, 0, 0, 0, 0.022);
+    // Batch the fixed hardware by surface. Only the dial and gauge lamps move.
+    const fixed = new Map(),
+      moving = new Set(gauges.map((g) => g.light));
+    frame.updateMatrixWorld(true);
+    frame.traverse((o) => {
+      if (!o.isMesh || o.parent === dial || moving.has(o)) return;
+      if (!fixed.has(o.material)) fixed.set(o.material, []);
+      fixed.get(o.material).push(o);
+    });
+    const local = frame.matrixWorld.clone().invert();
+    for (const [surface, parts] of fixed) {
+      const batch = new T.InstancedMesh(
+        parts[0].geometry,
+        surface,
+        parts.length,
+      );
+      parts.forEach((part, i) => {
+        batch.setMatrixAt(i, part.matrixWorld.premultiply(local));
+        part.removeFromParent();
+      });
+      frame.add(batch);
+    }
+    frame.position.y = 0.055;
+    return {
+      frame,
+      update() {
+        frame.scale.x = cam.aspect / 1.65;
+        dial.rotation.z = tip * 0.7;
+        marks.material = armed ? green : amber;
+        for (const { side, i, light } of gauges)
+          light.visible =
+            i < 8 * (side < 0 ? m.shield / m.shieldMax : helm.throttle / 10);
+      },
+    };
+  }
+  const cockpit = falcon ? null : makeCockpit(views[0].cam);
+  const inCockpit = () =>
+    !!cockpit &&
+    getView() === "cockpit" &&
+    phase !== "Impact" &&
+    phase !== "Detonation";
+  function setView(v, firstPerson) {
+    const { cam } = v;
+    const ratio = (dual ? innerWidth / 2 : innerWidth) / innerHeight;
+    const fov = firstPerson ? 74 : dual ? 76 : 68;
+    if (cam.aspect !== ratio || cam.fov !== fov) {
+      cam.aspect = ratio;
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+    if (cockpit) {
+      cockpit.frame.visible = firstPerson;
+      if (firstPerson) cockpit.update();
+    }
+  }
+
   const pos = m.pos.set(0, 0, 0);
   let phase = "Approach",
     time = 0,
@@ -606,14 +778,72 @@ export function createTrench({
     hit(amount);
     if (m.t > 16 && m.t < 88 && !warning) once(6, true, 1);
   }
-  const cannonLights = ships.muzzles.map((tip) => glow(tip, 0xff301a, 0));
-  const hotRed = mat(0xff251d);
-  const laserHalo = mat(0xff170b, false, {
-    transparent: true,
-    opacity: 0.32,
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-  });
+  // Expand a finite bolt into a camera-facing strip per view. The core stays
+  // narrow and readable at range, while the red/green scatter fades at the edges.
+  const strip = geo(new T.PlaneGeometry(2, 1));
+  function pulseMaterial(color) {
+    return keep(
+      materials,
+      new T.ShaderMaterial({
+        uniforms: { tint: { value: new T.Color(color) } },
+        transparent: true,
+        side: T.DoubleSide,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        vertexShader: `
+        varying vec2 beam;
+        varying float intensity;
+        void main(){
+          vec3 a=modelViewMatrix[3].xyz;
+          vec3 axis=modelViewMatrix[2].xyz;
+          vec3 lateral=cross(axis,a);
+          lateral=length(lateral)>.00001 ? normalize(lateral) : vec3(1.,0.,0.);
+          vec3 p=a+axis*uv.y;
+          float depth=max(0.,-p.z);
+          float width=.52+depth*.007;
+          p+=position.x*width*lateral;
+          gl_Position=projectionMatrix*vec4(p,1.);
+          beam=vec2(position.x,uv.y);
+          intensity=1.-.88*smoothstep(45.,285.,depth);
+        }`,
+        fragmentShader: `
+        varying vec2 beam;
+        varying float intensity;
+        uniform vec3 tint;
+        void main(){
+          float taper=smoothstep(0.,.045,beam.y)*(1.-smoothstep(.72,1.,beam.y));
+          float d=abs(beam.x)/(.5+.5*taper);
+          float core=1.-smoothstep(.012,.064+fwidth(beam.x)*.36,d);
+          float halo=exp(-d*5.)+.32*exp(-d*2.9);
+          float tail=1.-.27*beam.y;
+          vec3 energy=tint*(halo+.45*exp(-d*15.))+vec3(1.,.92,.82)*core;
+          gl_FragColor=vec4(energy,tail*taper*intensity);
+        }`,
+      }),
+    );
+  }
+  const rebelPulse = pulseMaterial(0xff2816),
+    imperialPulse = pulseMaterial(0x32ff53);
+  function tracer(parent, enemy, x = 0, length = 1) {
+    const beam = mesh(
+      parent,
+      strip,
+      enemy ? imperialPulse : rebelPulse,
+      x,
+      0,
+      0,
+      1,
+      1,
+      length,
+    );
+    // The shader expands the strip beyond its untransformed plane bounds.
+    beam.frustumCulled = false;
+    beam.renderOrder = 2;
+  }
+  const muzzleLight = new T.PointLight(0xff3614, 0, 11, 1.45);
+  if (!falcon) scene.add(muzzleLight);
+  const cannonLights = ships.muzzles.map((tip) => glow(tip, 0xff4516, 0));
+
   function fireWingVolley(point) {
     // Independent paths, one damage and accuracy event per trigger pulse.
     const volley = { hit: false };
@@ -623,9 +853,8 @@ export function createTrench({
       const dir = point.clone().sub(origin).normalize();
       g.position.copy(origin);
       // The group is the leading edge. Its positive Z axis points back to the barrel.
-      box(g, laserHalo, 0, 0, 0.5, 0.25, 0.25, 1);
-      box(g, hotRed, 0, 0, 0.5, 0.13, 0.13, 1);
-      glow(g, 0xff251a, 0.7);
+      tracer(g, false);
+      glow(g, 0xff4826, 0.75);
       bolts.push({
         g,
         dir,
@@ -650,11 +879,9 @@ export function createTrench({
     const g = group();
     g.position.copy(origin);
     g.lookAt(origin.clone().add(dir));
-    const color = enemy ? green : red;
-    glow(g, enemy ? 0x88ff67 : 0xff4525, 3.8);
-    for (const s of enemy ? [0] : [-1, 1]) {
-      box(g, color, s * 0.85, 0, 0, 0.24, 0.24, 7);
-      box(g, white, s * 0.85, 0.07, 0, 0.12, 0.12, 6.5);
+    for (const side of enemy ? [0] : [-0.85, 0.85]) {
+      tracer(g, enemy, side, 7);
+      glow(g, enemy ? 0x86ff7d : 0xff5327, 1.05, side, 0, 7);
     }
     bolts.push({ g, dir: dir.clone(), enemy, side, life: 1.45 });
   }
@@ -782,11 +1009,8 @@ export function createTrench({
   function gunView(v, dt, fireEnabled) {
     const { cam, s, slot } = v;
     v.kick = Math.max(0, v.kick - dt);
-    const ratio = (dual ? innerWidth / 2 : innerWidth) / innerHeight;
-    if (cam.aspect !== ratio) {
-      cam.aspect = ratio;
-      cam.updateProjectionMatrix();
-    }
+    const firstPerson = inCockpit();
+    setView(v, firstPerson);
     const spin = falcon ? s.spin : null;
     const yaw = spin?.yaw || 0,
       pitch = spin?.pitch || 0;
@@ -818,6 +1042,13 @@ export function createTrench({
       turn,
       "YXZ",
     );
+    if (firstPerson) {
+      cam.position.copy(pos);
+      cam.position.y += 0.55;
+      cam.position.z += 0.2;
+      cam.rotation.z = -tip * 0.54;
+      cam.rotation.x += 0.047 + climb * 0.026;
+    }
     cam.position.x += damage * Math.sin(m.t * 104);
     cam.position.y += damage * Math.cos(m.t * 90);
     if (phase === "Impact") {
@@ -865,7 +1096,14 @@ export function createTrench({
       sound.gun();
       v.kick = 0.1;
     }
-    for (const light of cannonLights) light.scale.setScalar(v.kick * 9);
+    if (!falcon) {
+      const pulse = Math.pow(v.kick * 10, 2);
+      for (const light of cannonLights) light.scale.setScalar(1.8 * pulse);
+      muzzleLight.position.copy(pos);
+      muzzleLight.position.z -= firstPerson ? 0.45 : 1.9;
+      muzzleLight.position.y += firstPerson ? 0.6 : 1;
+      muzzleLight.intensity = pulse * (firstPerson ? 2.5 : 56);
+    }
     s.tapped = false;
   }
   // Continue the trench beyond the detailed tile range into blue haze.
@@ -922,7 +1160,8 @@ export function createTrench({
       tip,
       "YXZ",
     );
-    player.visible = !dual && phase !== "Impact" && phase !== "Detonation";
+    player.visible =
+      !inCockpit() && !dual && phase !== "Impact" && phase !== "Detonation";
   }
   const dustGeo = geo(new T.BufferGeometry());
   const coordinates = [],
@@ -1001,6 +1240,7 @@ export function createTrench({
     ripple.rotation.y = 0.16;
     ripple.rotation.z = 0.18;
     ripple.material.opacity = Math.max(0, 1 - boom * 0.4);
+    setView(views[0], false);
     player.visible = true;
     player.position.set(-6 + time * 1.5, -4 + time * 0.5, -34 + time * 5);
     player.rotation.set(0.1, falcon ? Math.PI : 0, 0.33 * Math.sin(time));
@@ -1224,7 +1464,7 @@ export function createTrench({
     shade.addColorStop(0, "#000917ee");
     shade.addColorStop(0.27, "#01061300");
     shade.addColorStop(0.74, "#01061300");
-    shade.addColorStop(1, "#000917d9");
+    shade.addColorStop(1, inCockpit() ? "#00091762" : "#000917d9");
     fill(0, 0, w, h, shade);
     // Brief white-out hides the switch from the orbital sphere to the surface.
     if (phase === "Approach") {
@@ -1488,7 +1728,7 @@ export function createTrench({
   }
   function dispose() {
     radio.stop();
-    document.body.classList.remove("trench");
+    document.body.classList.remove("trench", "trenchXWing");
     hud.remove();
     scene.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
@@ -1507,6 +1747,13 @@ export function createTrench({
     },
     state: () => ({
       phase,
+      camera: falcon
+        ? null
+        : phase === "Impact" || phase === "Detonation"
+          ? "cinematic"
+          : cockpit.frame.visible
+            ? "cockpit"
+            : "chase",
       travel,
       time,
       warning,

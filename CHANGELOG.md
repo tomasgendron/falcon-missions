@@ -1,5 +1,15 @@
 # Falcon Missions changelog
 
+## v2.29-trench.2 — X-wing cockpit and laser lighting
+
+Based on [v2.29-trench.1](https://github.com/tomasgendron/falcon-missions/commit/151b0d301c02a3ae5a93fdb5677869463223f81b).
+
+- Press C during X-wing flight to switch between cockpit and chase. The trench shares the current session’s X-wing camera preference, initially cockpit. The torpedo camera takes over for impact, then returns to the chosen flight view for the escape. The station explosion keeps its exterior shot.
+- The trench cockpit has canopy supports, a visible nose, live shield and throttle lamps and a bank indicator. The hidden exterior model still supplies the four cannon positions.
+- Replaced box-shaped trench laser effects with tapered red and green pulses, bright cores, softer glow and distance falloff. X-wing volleys briefly light the hull or cockpit. Kept damage, scoring, cooldowns, audio and Falcon controls unchanged.
+- npm test passed in Chrome, including C switching and key repeat, pause, cinematic handoff, gun alignment during flight, simulated dual-mouse play and all five existing split missions. Checked cockpit and chase firing in the browser. Physical mouse pairing and online play were not tested.
+
+
 ## v2.29-trench.1 — X-wing wingtip lasers
 
 Based on [v2.29-trench](https://github.com/tomasgendron/falcon-missions/commit/fd06539591191d01d19cdafedb4925e750ab4aa5).

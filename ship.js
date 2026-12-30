@@ -5,7 +5,7 @@ import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief } from "./trench.js";
-var GAME_VERSION = "v2.29-trench.1",
+var GAME_VERSION = "v2.29-trench.2",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -1804,6 +1804,10 @@ onkeydown = (i) => {
           : hideBoard());
       return;
     }
+    if (e === "c" && sortie && mode === "pilot" && !sortie.over) {
+      if (!i.repeat) viewMode = viewMode === "cockpit" ? "chase" : "cockpit";
+      return;
+    }
     if (trench) {
       if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(e))
         i.preventDefault();
@@ -1820,7 +1824,6 @@ onkeydown = (i) => {
       if (((Ns[e] = !0), i.repeat)) return;
       (e === "escape" && leaveMission(),
         e === "p" && pauseMission(),
-        e === "c" && (viewMode = viewMode === "cockpit" ? "chase" : "cockpit"),
         e === "x" && ((sortie.foils = !sortie.foils), el(gr, sortie.foils)),
         e === "f" && launchTorpedo(),
         e === "g" && cM(),
@@ -8188,6 +8191,7 @@ function beginTrench() {
     return g;
   };
   trench = createTrench({
+    getView: () => viewMode,
     renderer,
     sortie,
     helm,
@@ -10818,7 +10822,7 @@ function kr() {
     $("briefText").textContent = s.brief + " " + trenchBrief(choice.diff);
     $("briefGoal").textContent =
       (choice.ship === "xwing"
-        ? "Mouse or arrows steer"
+        ? "Mouse or arrows steer • C cockpit/chase"
         : "Mouse aims • A dives • D climbs") +
       " • W/S speed • Click fires • Space launches torpedoes";
   }
