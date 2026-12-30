@@ -5,7 +5,7 @@ import { makeArena } from "./holograms.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.29-trench.4",
+var GAME_VERSION = "v2.30",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -2229,6 +2229,7 @@ function G1(i, e, t) {
   e.quaternion.copy(n);
 }
 function finishFrame() {
+  port.drawClouds(renderer, cam);
   mb();
   let i = renderer.getDrawingBufferSize(postUniforms.size.value);
   (Wp.setSize(i.x, i.y), renderer.setRenderTarget(Wp));
@@ -5799,10 +5800,16 @@ function flyFrame(dt) {
   // Ease up through the clouds, then level out without a cut.
   const sway = Math.sin(progress * P) ** 2;
   const settle = 1 - smooth(flight.time / 2.3);
+  const buffet = smooth((t - 6.8) / 1.4) * (1 - smooth((t - 9.6) / 1.5));
   cam.rotation.set(
-    -0.084 + 0.43 * lift - 0.291 * coast + settle * (flight.pitch + 0.084),
+    -0.084 +
+      0.43 * lift -
+      0.291 * coast +
+      settle * (flight.pitch + 0.084) +
+      0.004 * buffet * Math.sin(t * 8.7),
     settle * flight.yaw - 0.045 * sway,
-    -0.042 * sway * Math.sin(progress * tau),
+    -0.042 * sway * Math.sin(progress * tau) +
+      0.009 * buffet * Math.sin(t * 5.3),
     "YXZ",
   );
   cam.fov = 77 + 6 * sway + settle * (flight.fov - 77);

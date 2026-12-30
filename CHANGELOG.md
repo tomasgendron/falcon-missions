@@ -1,5 +1,13 @@
 # Falcon Missions changelog
 
+## v2.30 — Tatooine cloud ascent
+
+Based on [v2.29-trench.4](https://github.com/tomasgendron/falcon-missions/commit/2b63ab8db93df22793340f6458796b73fb065193).
+
+- The Falcon now flies forward and up into a bank of three-dimensional clouds. The twin suns disappear behind the cloud, the cockpit light cools and the camera moves slightly in turbulence. Sunlit cloud tops drop below the windows on the way out. The sky stays blue until 13 seconds into the 22-second climb, after the ship clears the layer. Ramp timing, Escape to skip, orbit controls, missions and sounds are unchanged.
+- flight.js builds a repeatable 3D noise texture and traces the view through it. The parked view uses a cached panorama. The climb uses a separate render target capped at about 310,000 pixels. ship.js draws that pass before the normal cockpit pass. It stops once the clouds are out of view.
+- test-flight.cjs samples the rendered cockpit panes during approach, cloud immersion, daylight above the clouds and orbit. It also checks that leaving and returning to the seat preserves orbit.
+
 ## v2.29-trench.4 — Forward and rear defence in two-mouse Trench Run
 
 Based on [v2.29-trench.3](https://github.com/tomasgendron/falcon-missions/commit/22d8575da9d21c0e66cdf1f63043275db626a1bc).

@@ -1,6 +1,199 @@
 import * as T from "three";
 const pi = Math.PI;
+// Tileable 3D noise. Bake the broad shapes once, then sample the same
+// volume at two scales for the small wisps along the edges.
+function makeCloudNoise() {
+  const size = 96;
+  const field = new Float32Array(size ** 3);
+  let seed = 101;
+  for (let grid = 4; grid <= 32; grid *= 2) {
+    const samples = Float32Array.from({ length: grid ** 3 }, () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    });
+    const weight = 0.55 * (4 / grid) ** 0.84;
+    const axis = Array.from({ length: size }, (_, i) => {
+      const u = (i * grid) / size,
+        a = Math.floor(u),
+        f = u - a;
+      return [a, (a + 1) % grid, f * f * (3 - 2 * f)];
+    });
+    let k = 0;
+    for (const [z, Z, w] of axis)
+      for (const [y, Y, v] of axis) {
+        const a = (z * grid + y) * grid,
+          b = (z * grid + Y) * grid;
+        const c = (Z * grid + y) * grid,
+          d = (Z * grid + Y) * grid;
+        for (let i = 0; i < size; i++) {
+          const [x, X, u] = axis[i];
+          const lower =
+            (samples[a + x] * (1 - u) + samples[a + X] * u) * (1 - v) +
+            (samples[b + x] * (1 - u) + samples[b + X] * u) * v;
+          const upper =
+            (samples[c + x] * (1 - u) + samples[c + X] * u) * (1 - v) +
+            (samples[d + x] * (1 - u) + samples[d + X] * u) * v;
+          field[k++] += weight * (lower * (1 - w) + upper * w);
+        }
+      }
+  }
+  const map = new T.Data3DTexture(
+    Uint8Array.from(field, (v) => Math.round((0.5 + v) * 255)),
+    size,
+    size,
+    size,
+  );
+  map.format = T.RedFormat;
+  map.wrapS = map.wrapT = map.wrapR = T.RepeatWrapping;
+  map.magFilter = map.minFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+// March through the cloud deck in its own coordinate system. Cache the
+// stationary sky as a panorama, then sample only the windshield during ascent.
+function makeCloudDeck() {
+  const target = new T.WebGLRenderTarget(1024, 512, { depthBuffer: false });
+  const rotation = new T.Matrix4();
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+  const uniforms = {
+    field: { value: makeCloudNoise() },
+    panorama: { value: true },
+    eye: { value: new T.Vector3() },
+    lightDir: { value: new T.Vector3() },
+    orientation: { value: new T.Matrix3() },
+    scale: { value: new T.Vector2() },
+  };
+  const pass = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: `
+      varying vec2 st;
+      void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}
+    `,
+      fragmentShader: `
+      varying vec2 st;
+      uniform highp sampler3D field;
+      uniform bool panorama;
+      uniform vec3 eye,lightDir;
+      uniform mat3 orientation;
+      uniform vec2 scale;
+
+      float shape(vec3 p){
+        float profile=max((1.5-p.y)*.46,(p.y-1.5)*.29);
+        // A clear patch over the pad, with a bank of cumulus across the departure path.
+        float bank=smoothstep(2.9,4.65,-p.z)*(1.-smoothstep(5.8,7.9,-p.z));
+        float clearing=1.-smoothstep(2.8,5.2,length(p.xz));
+        float tower=1.-smoothstep(.27,1.,length((p-vec3(.45,1.64,-5.05))*vec3(.84,1.2,.54)));
+        return texture(field,p*.34).r - .475 - profile + .075*bank - .245*clearing + .195*tower;
+      }
+      void main(){
+        vec3 dir;
+        if(panorama){
+          vec2 angle=(st-.5)*vec2(6.2831853,3.14159265);
+          dir=vec3(sin(angle.x)*cos(angle.y),sin(angle.y),-cos(angle.x)*cos(angle.y));
+        }else dir=normalize(orientation*vec3((2.*st-1.)*scale,-1.));
+        float dy=abs(dir.y)<.0001?.0001:dir.y;
+        vec2 slab=(vec2(.72,2.78)-eye.y)/dy;
+        float start=max(0.,min(slab.x,slab.y));
+        float end=min(19.,max(slab.x,slab.y));
+        if(start>=end){gl_FragColor=vec4(0.);return;}
+        vec3 seed=fract(gl_FragCoord.xyx*vec3(.1031,.103,.0973));
+        seed+=dot(seed,seed.yzx+33.33);
+        float jitter=.1+.8*fract((seed.x+seed.y)*seed.z);
+        float sun=max(0.,dot(lightDir,dir));
+        float glint=pow(sun,26.);
+        vec4 cloud=vec4(0.);
+        // Concentrate samples close to the glass, where detail moves fastest.
+        float dist=start;
+        for(int i=0;i<62;i++){
+          float stride=min(end-dist,min(.038+.067*dist,max(.036,(end-start)/38.)));
+          vec3 p=eye+dir*(dist+jitter*stride);
+          float f=shape(p);
+          if(f>-.095){
+            f+=(texture(field,p*1.57).r-.5)*.43+(texture(field,p*4.82).r-.5)*.155;
+            float density=smoothstep(-.014,.144,f);
+            density*=smoothstep(.72,.99,p.y)*(1.-smoothstep(2.4,2.78,p.y));
+            density*=1.-smoothstep(11.,19.,dist);
+            if(density>.001){
+              // Let soft shafts of light move through the near mist.
+              float nearMist=1.-smoothstep(.12,.76,dist);
+              float shortShade=max(0.,shape(p+lightDir*.14));
+              float farShade=max(0.,shape(p+lightDir*.49));
+              float lit=exp(-shortShade*11.-farShade*15.-max(0.,f)*3.5);
+              float top=smoothstep(.88,2.46,p.y);
+              vec3 ambient=mix(vec3(.043,.069,.13),vec3(.155,.235,.345),top);
+              vec3 beam=vec3(1.,.82,.59)*lit*(.265+.12*top+.31*glint);
+              vec3 color=ambient+beam+vec3(.078,.052,.031)*glint;
+              color+=vec3(.16,.11,.064)*smoothstep(.42,.9,lit)*glint;
+              if(nearMist>0.){
+                float veil=texture(field,p*1.32+vec3(.23,.0,.17)).r;
+                color+=vec3(.115,.128,.15)*nearMist*smoothstep(.28,.77,veil);
+              }
+              color=mix(color,vec3(.3,.336,.414),smoothstep(3.,17.,dist)*.75);
+              float opacity=1.-exp(-density*stride*6.8);
+              cloud+=vec4(color,1.)*opacity*(1.-cloud.a);
+            }
+          }
+          dist+=stride;
+          if(cloud.a>.995||dist>=end)break;
+        }
+        gl_FragColor=cloud;
+      }
+    `,
+    }),
+  );
+  pass.frustumCulled = false;
+  let cached = false;
+  return {
+    texture: target.texture,
+    draw(renderer, cam, time, light, tilt) {
+      const pad = time === 0;
+      if (pad && cached) return;
+      const u = uniforms;
+      const climb = (time * time) / 49;
+      u.eye.value.set(
+        0.06 * time,
+        climb + 0.082 * Math.max(0, time - 11) ** 2,
+        -3.15 * climb,
+      );
+      u.lightDir.value.copy(light);
+      u.panorama.value = pad;
+      if (pad) target.setSize(1024, 512);
+      else {
+        const height = Math.min(
+          420,
+          renderer.domElement.height,
+          Math.sqrt(310000 / cam.aspect),
+        );
+        target.setSize(Math.ceil(height * cam.aspect), Math.ceil(height));
+        cam.updateMatrixWorld();
+        u.orientation.value.setFromMatrix4(
+          rotation.makeRotationX(-tilt).multiply(cam.matrixWorld),
+        );
+        const half = Math.tan(T.MathUtils.degToRad(cam.fov / 2));
+        u.scale.value.set(half * cam.aspect, half);
+      }
+      const prior = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      try {
+        renderer.render(pass, camera);
+      } finally {
+        renderer.setRenderTarget(prior);
+      }
+      cached = pad;
+    },
+  };
+}
+
 export function makePort(scene) {
+  const deck = makeCloudDeck();
+  let currentAltitude = 0;
+  const sunDir = new T.Vector3();
+  const screenSize = new T.Vector2();
   const desert = new T.Group();
   scene.add(desert);
   const paint = new Map();
@@ -30,7 +223,14 @@ export function makePort(scene) {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { alt: { value: 0 }, time: { value: 0 } },
+      uniforms: {
+        spaceBlend: { value: 0 },
+        time: { value: 0 },
+        cloudsMap: { value: deck.texture },
+        sunDir: { value: sunDir },
+        screenSize: { value: screenSize },
+        tilt: { value: 0 },
+      },
       vertexShader: `
     varying vec3 ray;
     void main(){
@@ -39,7 +239,10 @@ export function makePort(scene) {
     }`,
       fragmentShader: `
     varying vec3 ray;
-    uniform float alt,time;
+    uniform float time,tilt,spaceBlend;
+    uniform sampler2D cloudsMap;
+    uniform vec2 screenSize;
+    uniform vec3 sunDir;
     float hash(vec2 p){
       vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
       q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
@@ -69,17 +272,19 @@ export function makePort(scene) {
     }
     void main(){
       vec3 n=normalize(ray);
+      n.yz=mat2(cos(tilt),-sin(tilt),sin(tilt),cos(tilt))*n.yz;
       vec2 uv=vec2(atan(n.x,-n.z),asin(n.y));
-      float a=alt;
-      float dusk=smoothstep(.18,.9,a);
+      // Hold daylight until the ship is well above the highest cloud.
+      float a=spaceBlend;
+      float dusk=smoothstep(0.,.82,a);
       
-      float limb=n.y+.015+.065*a+.17*n.x*n.x-.145*n.x;
+      float limb=n.y+.015+.065*a+a*(.17*n.x*n.x-.145*n.x);
       float h=max(limb,0.);
-      vec3 day=mix(vec3(.54,.426,.344),vec3(.048,.29,.71),smoothstep(.0,.32,h));
+      vec3 day=mix(vec3(.36,.32,.31),vec3(.048,.29,.71),smoothstep(.0,.32,h));
       day=mix(day,vec3(.012,.125,.48),smoothstep(.19,.89,h));
       vec3 twilight=mix(vec3(.01,.106,.39),vec3(.006,.014,.091),smoothstep(.05,.6,h));
       vec3 c=mix(day,twilight,dusk);
-      float dark=smoothstep(.29,1.,a+.26*n.y);
+      float dark=smoothstep(.13,1.,a*(1.+.38*n.y));
       vec2 band=vec2(uv.x,uv.y-.35*uv.x-.29);
       float dust=mist(band*vec2(4.,9.)+26.);
       float belt=exp(-abs(band.y+.24*(dust-.48))*6.);
@@ -88,27 +293,29 @@ export function makePort(scene) {
       vec3 night=vec3(.0006,.0014,.005)+nebula*belt*pow(clouds,3.4)*2.8;
       c=mix(c,night,dark);
       float glow=exp(-h*(7.+27.*a));
-      c+=glow*mix(vec3(.26,.11,.04),vec3(.055,.24,.73),dusk);
-      c+=vec3(.45,.165,.042)*exp(-abs(limb)*64.);
-      // Wisps on two scales slide beneath the ship as it clears the atmosphere.
-      float layer=n.y-.25+.71*a;
-      vec2 cloudUV=vec2(uv.x,layer*3.)*3.2+vec2(time*.021,-a*.85);
-      float f=mist(cloudUV+mist(cloudUV*.67));
-      float vapor=smoothstep(.47,.78,f)*exp(-3.*abs(layer))*(1.-smoothstep(.33,.76,a));
-      c=mix(c,vec3(1.,.93,.86)*(.38+f),vapor*.8);
-      vec3 light=normalize(vec3(.12+.52*a,.322-.215*a,-1.));
+      c+=glow*mix(vec3(.12,.062,.033),vec3(.055,.24,.73),dusk);
+      c+=vec3(.3,.135,.042)*exp(-abs(limb)*64.);
+      vec3 light=sunDir;
       float sun=length(n-light),companion=length(n-normalize(light+vec3(.111,-.058,.015)));
       float fade=1.-smoothstep(.42,.92,a);
       c+=fade*(vec3(1.,.74,.44)*(.75*exp(-sun*27.)+.14*exp(-sun*6.)+3.*(1.-smoothstep(.037,.04,sun)))+
           vec3(1.,.28,.046)*(.52*exp(-companion*33.)+3.*(1.-smoothstep(.022,.025,companion))));
-      c+=smoothstep(.28,.86,a+.25*n.y)*smoothstep(.01,.15,limb)*
+      c+=smoothstep(.2,.92,a*(1.+.39*n.y))*smoothstep(.01,.15,limb)*
        (stars(uv,64.,.44)+stars(uv,127.,.29)*.51+stars(uv,19.,.68));
       // A curved, sunlit planetary edge remains below the stars in orbit.
       if(limb<0.){
         float tex=mist(vec2(uv.x*5.,sqrt(-limb)*14.)+a*2.);
         vec3 surface=mix(vec3(.025,.009,.005),vec3(.51,.206,.077),tex*tex);
         surface*=.35+.6*smoothstep(-.55,.48,n.x);
-        c=mix(c,surface+vec3(.18,.32,.61)*exp(32.*limb),smoothstep(.0,.05,-limb));
+        vec3 sand=mix(vec3(.21,.098,.045),vec3(.55,.31,.135),tex);
+        sand=mix(sand,vec3(.49,.36,.29),exp(limb*9.));
+        vec3 ground=mix(sand,surface+vec3(.18,.32,.61)*exp(32.*limb),dusk);
+        c=mix(c,ground,smoothstep(.0,.05,-limb));
+      }
+      if(time<19.){
+        vec2 coords=time==0.?uv/vec2(6.2831853,3.14159265)+.5:gl_FragCoord.xy/screenSize;
+        vec4 deck=texture2D(cloudsMap,coords);
+        c=deck.rgb+c*(1.-deck.a);
       }
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
@@ -182,18 +389,35 @@ export function makePort(scene) {
   const warm = new T.Color(0xffd39e),
     cold = new T.Color(0x75baff);
   return {
+    drawClouds(renderer, cam) {
+      if (!sky.visible) return;
+      const { time, tilt } = sky.material.uniforms;
+      if (time.value >= 19) return;
+      renderer.getDrawingBufferSize(screenSize);
+      deck.draw(renderer, cam, time.value, sunDir, tilt.value);
+    },
     get altitude() {
-      return sky.material.uniforms.alt.value;
+      return currentAltitude;
     },
     show(altitude, rise = altitude * 76, time = altitude * 22) {
       sky.visible = true;
-      sky.material.uniforms.alt.value = altitude;
+      currentAltitude = altitude;
       sky.material.uniforms.time.value = time;
+      const exit = T.MathUtils.smoothstep(time, 13, 22);
+      sky.material.uniforms.spaceBlend.value = exit;
+      const inCloud =
+        T.MathUtils.smoothstep(time, 7.2, 8.3) *
+        (1 - T.MathUtils.smoothstep(time, 9.3, 10.6));
+      sky.material.uniforms.tilt.value =
+        0.205 *
+        T.MathUtils.smoothstep(time, 8, 12) *
+        (1 - T.MathUtils.smoothstep(time, 14, 20));
+      sunDir.set(0.12 + 0.52 * altitude, 0.322 - 0.215 * exit, -1).normalize();
       desert.position.set(0, -rise, rise * 0.76);
       desert.visible = rise < 74;
       day.intensity = 2.1 * (1 - T.MathUtils.smoothstep(rise, 12, 70));
-      bounce.color.copy(warm).lerp(cold, altitude);
-      bounce.intensity = 3.9 - 3 * altitude;
+      bounce.color.copy(warm).lerp(cold, Math.min(1, exit + 0.68 * inCloud));
+      bounce.intensity = 3.9 - 3 * exit - 1.45 * inCloud;
     },
     hide() {
       desert.visible = sky.visible = false;
