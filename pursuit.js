@@ -272,6 +272,7 @@ export function createPursuit({
   sortie: m,
   helm,
   stations,
+  stationsArt,
   ships,
   controls,
   sound,
@@ -320,14 +321,22 @@ export function createPursuit({
   hud.id = "runFlight";
   document.body.append(hud);
   document.body.classList.add("trench", "pursuit");
+  document.body.classList.toggle("autoCrew", !m.crew.includes("pilot"));
   const player = ships.player,
     pos = m.pos.set(0, 2.5, 0);
   scene.add(player);
   player.visible = true;
+  const pilot = m.crew.indexOf("pilot"),
+    auto = pilot < 0;
+  const freeGun = m.crew.includes("upper") ? "lower" : "upper";
   const views = stations.map((s, i) => ({
     s,
     i,
-    aft: i === 1,
+    pilot: i === pilot,
+    gun: i === pilot ? freeGun : m.crew[i],
+    sight: new T.Vector2(),
+    aft: i !== pilot && (!dual || !auto || m.crew[i] === "lower"),
+    shots: 0,
     cam: new T.PerspectiveCamera(66, 1, 0.35, 3400),
     locked: false,
   }));
@@ -513,8 +522,10 @@ export function createPursuit({
       f.cool = delay * (0.8 + 0.4 * random());
       const dtHit = toward.length() / (270 - Math.sign(z) * velocity);
       toward.z -= velocity * dtHit;
-      toward.x += side * dtHit * 0.55 + (random() - 0.5) * 8;
-      toward.y += vertical * dtHit * 0.55 + (random() - 0.5) * 6;
+      // A steady autopilot course is easier for the pursuers to predict.
+      const lead = auto ? 0.97 : 0.55;
+      toward.x += side * dtHit * lead + (random() - 0.5) * 8;
+      toward.y += vertical * dtHit * lead + (random() - 0.5) * 6;
       fire(p, toward.normalize(), true);
       sound.enemy();
     }
@@ -568,23 +579,68 @@ export function createPursuit({
       if (m.over) return;
     }
   }
+  const forwardSight = (i) => views[i].pilot && (dual || m.cockpit);
   function camera(v, dt) {
     const { s, cam } = v;
-    const yaw = s.spin.yaw + (v.aft ? Math.PI : 0);
-    const pitch = clamp(s.spin.pitch, -1.24, 1.24);
+    const forward = forwardSight(v.i),
+      cockpit = v.pilot && m.cockpit;
+    v.exterior = v.pilot && !cockpit;
+    const yaw = forward ? 0 : s.spin.yaw + (v.aft ? Math.PI : 0);
+    const pitch = forward ? 0 : clamp(s.spin.pitch, -1.24, 1.24);
     v.back = Math.cos(yaw) < 0;
     cam.aspect = innerWidth / (dual ? 2 : 1) / innerHeight;
-    cam.fov = (dual ? 75 : 66) + velocity * 0.045;
+    cam.fov = v.exterior
+      ? (dual ? 75 : 66) + velocity * 0.045
+      : cockpit
+        ? 74
+        : 68;
     cam.updateProjectionMatrix();
-    const orbit = new T.Euler(pitch, -yaw, 0, "YXZ");
-    const offset = new V(0, dual ? 7 : 5.4, dual ? 27 : 22).applyEuler(orbit);
-    cam.position.copy(pos).add(offset);
-    cam.position.y = Math.max(cam.position.y, 4);
+    const origin = pos.clone();
+    origin.y += v.gun === "lower" ? -1.4 : 1.4;
+    if (v.exterior) {
+      cam.position
+        .copy(pos)
+        .add(
+          new V(0, dual ? 7 : 5.4, dual ? 27 : 22).applyEuler(
+            new T.Euler(pitch, -yaw, 0, "YXZ"),
+          ),
+        );
+      cam.position.y = Math.max(cam.position.y, 4);
+      cam.rotation.set(
+        pitch - 0.078,
+        -yaw,
+        0.001 * side * Math.cos(yaw),
+        "YXZ",
+      );
+    } else if (cockpit) {
+      cam.position.copy(pos).add(new V(2.5, 1, -3.6));
+      cam.rotation.set(
+        -0.094 + vertical * 0.003,
+        -side * 0.001,
+        -side * 0.004,
+        "YXZ",
+      );
+    } else {
+      cam.position.copy(origin);
+      cam.rotation.set(pitch, -yaw, 0, "YXZ");
+    }
     cam.position.x += shake * Math.sin(m.t * 110);
     cam.position.y += shake * Math.sin(m.t * 87);
-    cam.rotation.set(pitch - 0.078, -yaw, 0.001 * side * Math.cos(yaw), "YXZ");
     cam.updateMatrixWorld();
-    const ray = new T.Ray(cam.position, cam.getWorldDirection(new V()));
+    v.sight.set(0, 0);
+    if (forward) {
+      // Move the reticle across the glass while keeping the helm looking ahead.
+      const t = s.spin;
+      t.tYaw = clamp(t.tYaw, -0.56, 0.56);
+      t.tPitch = clamp(t.tPitch, -0.31, 0.31);
+      v.sight.set(
+        clamp(t.yaw, -0.56, 0.56),
+        clamp(t.pitch, -0.31, 0.31) + (cockpit ? 0.125 : 0),
+      );
+    }
+    const sightRay = new T.Raycaster();
+    sightRay.setFromCamera(v.sight, cam);
+    const ray = sightRay.ray;
     let lock = null,
       best = Infinity;
     for (const f of fighters) {
@@ -604,8 +660,16 @@ export function createPursuit({
         target.z -=
           (velocity * pos.distanceTo(target)) /
           (570 + (v.back ? velocity : -velocity));
-      const origin = pos.clone();
-      origin.y += v.i ? -1.4 : 1.4;
+      if (!v.exterior && !v.pilot) {
+        // Offset the muzzle from the eye so the shot is visible travelling
+        // from the overhead barrels to the point under this station's sight.
+        origin.add(
+          new V(v.shots % 2 ? 0.35 : -0.35, 1, -3).applyQuaternion(
+            cam.quaternion,
+          ),
+        );
+      }
+      v.shots++;
       fire(origin, target.sub(origin).normalize(), false, v.i);
       s.fireCool = 0.19;
       m.shots++;
@@ -627,15 +691,20 @@ export function createPursuit({
     if (m.t <= 4.8) {
       pos.y = 2.5 + 47.5 * lift;
     } else {
-      if (!helm.local.a && !helm.local.d && !helm.p2Right)
-        helm.pitch = damp(helm.pitch, 0, 4.1, dt);
-      vertical = damp(
-        vertical,
-        clamp(helm.pitch * 2.5 + input.vertical, -1, 1) * 57,
-        5,
-        dt,
-      );
-      side = damp(side, input.bank * 51, 3.5, dt);
+      let liftAxis = clamp(input.fast - input.slow + input.vertical, -1, 1);
+      let bankAxis = clamp(input.steer + input.bank, -1, 1);
+      if (auto) {
+        // Fly low over towns and lead the climb into the next bank. Autopilot
+        // never aims, fires or awards a cloud escape without crossing the bank.
+        const approach = bank.center - travel;
+        const up = smoothstep(350 - approach, 0, 265);
+        const down = smoothstep(-approach, 160, 820);
+        const altitude = lerp(50, bank.altitude, up * (1 - down));
+        liftAxis = clamp((altitude - pos.y) / 23, -1, 1);
+        bankAxis = clamp((8 * Math.sin(travel * 0.004) - pos.x) / 42, -1, 1);
+      }
+      vertical = damp(vertical, liftAxis * 57, 5, dt);
+      side = damp(side, bankAxis * 51, 3.5, dt);
       pos.x = clamp(pos.x + side * dt, -165, 165);
       pos.y = clamp(pos.y + vertical * dt, 48, 330);
     }
@@ -782,6 +851,8 @@ export function createPursuit({
     ctx.shadowColor = "#081421";
     ctx.shadowBlur = 3;
     const tint = v.locked ? mint : "#ffffff";
+    ctx.save();
+    ctx.translate(cx * v.sight.x, -cy * v.sight.y);
     ctx.beginPath();
     ctx.arc(cx, cy, 12 + v.s.fireCool * 18, 0, Math.PI * 2);
     ctx.lineWidth = 1.7;
@@ -792,6 +863,7 @@ export function createPursuit({
       line(cx, cy + sign * 8, cx, cy + sign * 21, tint);
     }
     box(cx - 1, cy - 1, 3, 3, tint);
+    ctx.restore();
     const radarX = w - 60,
       radarY = h - 138;
     ctx.fillStyle = "#071625a8";
@@ -814,6 +886,9 @@ export function createPursuit({
         .clampLength(0, 34);
       box(radarX + blip.x - 2.5, radarY + blip.y - 2.5, 5, 5, red);
       if (
+        (!v.pilot &&
+          Math.hypot(p.x / Math.min(0.74, 1 / v.cam.aspect), p.y) > 0.96) ||
+        (v.pilot && !v.exterior && p.y < -0.28) ||
         concealed ||
         p.z > 1 ||
         p.z < 0 ||
@@ -831,14 +906,26 @@ export function createPursuit({
       }
     }
     ctx.shadowBlur = 0;
+    const role = v.pilot
+      ? "PILOT · GUN " + (v.gun === "upper" ? 1 : 2)
+      : v.gun === "upper"
+        ? "GUNNER 1"
+        : "GUNNER 2";
     const status =
-      (dual ? "P" + (v.i + 1) + "  /  " : "") +
-      (v.back ? "AFT" : "FWD") +
-      "   ·   " +
-      active.length +
-      " TIEs";
-    box(15, h - 121, small ? 158 : 198, 31, "#0b1423cc");
-    text(status, 25, h - 100, ice, small ? 12 : 14, "left");
+      (dual ? "P" + (v.i + 1) + "   " : "") +
+      role +
+      "   /   " +
+      (v.back ? "AFT" : "FWD");
+    box(15, h - 140, small ? 188 : 220, 52, "#0b1423dc");
+    text(status, 25, h - 119, ice, small ? 12 : 14, "left");
+    text(
+      (auto ? "AUTOPILOT" : "MANUAL") + "   ·   " + active.length + " TIEs",
+      25,
+      h - 99,
+      auto ? mint : gold,
+      12,
+      "left",
+    );
     if (shake > 0) box(0, 0, w, h, "rgba(255,55,16," + shake * 0.46 + ")");
   }
   function render() {
@@ -863,6 +950,7 @@ export function createPursuit({
       );
       buffer.setSize(Math.round(width * ratio), Math.round(h * ratio));
       renderer.setRenderTarget(buffer);
+      player.visible = v.exterior;
       renderer.render(scene, v.cam);
       renderer.setRenderTarget(null);
       // Between banks each turret sees the bank in its own direction.
@@ -877,6 +965,12 @@ export function createPursuit({
       renderer.setScissor(start, 0, width, h);
       renderer.setViewport(start, 0, width, h);
       renderer.render(composite, screen);
+      if (!v.exterior)
+        stationsArt(
+          v.pilot,
+          width / h,
+          Math.max(0, (v.s.fireCool - 0.085) / 0.105),
+        );
       renderer.setScissorTest(false);
       ctx.save();
       ctx.translate(start, 0);
@@ -892,16 +986,27 @@ export function createPursuit({
       ctx.fillRect(Math.floor(w / 2) - 2, 0, 4, h);
     }
   }
+  function resetAim(v, aft) {
+    v.aft = aft;
+    const s = v.s.spin;
+    s.yaw = s.tYaw = s.pitch = s.tPitch = s.nx = 0;
+    s.cx = s.cy = null;
+    camera(v, 0);
+  }
+  for (const v of views) camera(v, 0);
   return {
     tick,
     render,
+    forwardSight,
+    switchView() {
+      if (auto || m.over) return;
+      m.cockpit = !m.cockpit;
+      resetAim(views[pilot], false);
+    },
     fire() {
       if (m.over) return;
-      const v = views[0],
-        s = v.s.spin;
-      v.aft = !v.back;
-      s.yaw = s.tYaw = s.pitch = s.tPitch = s.nx = 0;
-      camera(v, 0);
+      const v = dual && !auto ? views[1 - pilot] : views[0];
+      if (!forwardSight(v.i)) resetAim(v, !v.back);
     },
     state: () => ({
       phase: !m.wave
@@ -918,6 +1023,14 @@ export function createPursuit({
       cover,
       breaks,
       waves,
+      autopilot: auto,
+      roles: [...m.crew],
+      guns: views.map((v) => v.gun),
+      cameras: views.map((v) =>
+        v.exterior ? "chase" : v.pilot ? "cockpit" : "turret",
+      ),
+      shots: views.map((v) => v.shots),
+      sights: views.map((v) => v.sight.toArray()),
       facing: views.map((v) => (v.back ? "aft" : "forward")),
       kills: [m.p1Kills, m.p2Kills],
       ties: fighters
@@ -926,7 +1039,7 @@ export function createPursuit({
       bolts: bolts.length,
     }),
     dispose() {
-      document.body.classList.remove("trench", "pursuit");
+      document.body.classList.remove("trench", "pursuit", "autoCrew");
       hud.remove();
       deck.dispose();
       for (const x of owned) x.dispose();

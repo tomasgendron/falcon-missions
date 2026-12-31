@@ -362,7 +362,21 @@ const { pathToFileURL } = require("node:url");
     await click('diffChoices [data-id="pilot"]');
     await click("splitLaunchBtn");
     const chase = () => p.evaluate(() => combat.pursuit());
+    const seat = (i, name) =>
+      click(
+        "cloudRows .crewRow:nth-child(" + i + ') [data-role="' + name + '"]',
+      );
+    const board = async () => {
+      await key("p");
+      await p
+        .getByText("Change mission", { exact: true })
+        .filter({ visible: true })
+        .first()
+        .click();
+    };
     await frame();
+    assert.deepEqual((await chase()).cameras, ["cockpit", "turret"]);
+    assert.deepEqual((await chase()).guns, ["upper", "lower"]);
     assert.equal((await chase()).phase, "Launch");
     assert.ok((await chase()).altitude < 4);
     await step(60);
@@ -379,11 +393,13 @@ const { pathToFileURL } = require("node:url");
     assert.deepEqual(await chase(), wave);
     await key("p");
     await key("Space");
-    assert.deepEqual((await chase()).facing, ["aft", "aft"]);
+    assert.deepEqual((await chase()).facing, ["forward", "forward"]);
     await key("Space");
     await packet("lower", { wheel: -120 });
+    assert.equal((await state()).helm.throttle, 10);
+    await packet("upper", { wheel: -120 });
     assert.equal((await state()).helm.throttle, 9);
-    await key("w");
+    await packet("upper", { wheel: 120 });
     // Track an approaching TIE with only P2's independent mouse.
     await p.evaluate(() => {
       for (let i = 0; i < 60; i++) {
@@ -397,7 +413,7 @@ const { pathToFileURL } = require("node:url");
           id: "lower",
           buttons: 1,
           dx: Math.round((-Math.atan2(x, z) - yaw) * 345),
-          dy: Math.round((pitch - 0.078 - Math.atan2(y - 5, z)) * 300),
+          dy: Math.round((pitch - Math.atan2(y + 1.4, z)) * 300),
         });
         combat.step(0.05);
       }
@@ -407,15 +423,16 @@ const { pathToFileURL } = require("node:url");
     console.log("Rear gunner kills", (await chase()).kills);
     assert.ok((await chase()).kills[1] > 0);
     assert.equal((await dual()).p1.spin.yaw, 0);
-    await p.keyboard.down("ArrowUp");
+    await p.keyboard.down("w");
     await step(21);
-    await p.keyboard.up("ArrowUp");
+    await p.keyboard.up("w");
     await step(36);
     await frame();
     assert.equal((await chase()).phase, "In cloud");
     await step(12);
     assert.equal((await chase()).breaks, 1);
     assert.deepEqual((await chase()).ties, []);
+    assert.equal((await state()).helm.throttle, 10);
     const evade = async () =>
       p.evaluate(() => {
         const key = (key, on) =>
@@ -423,20 +440,107 @@ const { pathToFileURL } = require("node:url");
         for (let i = 0; i < 1450 && !combat.state().over; i++) {
           const t = combat.pursuit(),
             dy = t.cloud - t.altitude;
-          key("ArrowUp", dy > 12);
-          key("ArrowDown", dy < -12);
-          key("q", i % 36 < 18);
-          key("e", i % 36 >= 18);
+          key("w", dy > 12);
+          key("s", dy < -12);
+          key("a", i % 36 < 18);
+          key("d", i % 36 >= 18);
           combat.step(0.1);
         }
-        for (const k of ["ArrowUp", "ArrowDown", "q", "e"]) key(k, false);
+        for (const k of ["w", "s", "a", "d"]) key(k, false);
       });
     await evade();
     await frame();
     assert.ok((await state()).won);
     assert.equal((await chase()).breaks, 4);
     await click("changeMission");
+    // Cover every other split pairing, including P2 as pilot.
+    for (const [r1, r2] of [
+      ["upper", "pilot"],
+      ["pilot", "upper"],
+      ["lower", "pilot"],
+      ["upper", "lower"],
+      ["lower", "upper"],
+    ]) {
+      await seat(1, r1);
+      await seat(2, r2);
+      await click("splitLaunchBtn");
+      await step(63);
+      await frame();
+      const run = await chase(),
+        roles = [r1, r2],
+        pilot = roles.indexOf("pilot");
+      assert.deepEqual(run.roles, roles);
+      assert.equal(run.autopilot, pilot < 0);
+      assert.deepEqual(
+        run.guns,
+        roles.map((r) =>
+          r === "pilot" ? (roles.includes("upper") ? "lower" : "upper") : r,
+        ),
+      );
+      assert.deepEqual(
+        run.cameras,
+        roles.map((r) => (r === "pilot" ? "cockpit" : "turret")),
+      );
+      const pilotsMouse = pilot === 1 ? "lower" : "upper";
+      await packet(pilotsMouse, { wheel: -120, buttons: 1, dx: 95, dy: 18 });
+      await step(2);
+      assert.equal((await state()).helm.throttle, 9);
+      const moved = await chase();
+      assert.deepEqual(moved.shots, pilot === 1 ? [0, 1] : [1, 0]);
+      if (pilot >= 0) {
+        assert.ok(moved.sights[pilot][0] > 0);
+        assert.equal(moved.facing[pilot], "forward");
+        await key("c");
+        assert.equal((await chase()).cameras[pilot], "chase");
+        await key("c");
+        await p.keyboard.down("a");
+        await step(8);
+        await p.keyboard.up("a");
+        assert.ok((await state()).pos[0] < -10);
+      } else {
+        await step(135);
+        assert.equal((await chase()).breaks, 1);
+      }
+      await packet(pilotsMouse, { buttons: 0, up: 1 });
+      await board();
+    }
     await click("modeTabSolo");
+    for (const name of ["upper", "lower"]) {
+      await seat(1, name);
+      await click("boardLaunchBtn");
+      await step(65);
+      await frame();
+      assert.deepEqual((await chase()).guns, [name]);
+      assert.deepEqual((await chase()).cameras, ["turret"]);
+      assert.deepEqual((await chase()).facing, ["aft"]);
+      await p.mouse.move(512, 320);
+      await p.mouse.down();
+      await step(3);
+      await p.mouse.up();
+      assert.ok((await chase()).shots[0] > 0);
+      await step(125);
+      assert.ok((await chase()).breaks === 1);
+      await board();
+    }
+    await seat(1, "pilot");
+    await click("cloudView");
+    await click("boardLaunchBtn");
+    await step(70);
+    await frame();
+    assert.deepEqual((await chase()).cameras, ["cockpit"]);
+    await p.mouse.wheel(0, 120);
+    await p.waitForFunction(() => combat.state().helm.throttle === 9, null, {
+      polling: 40,
+    });
+    await key("c");
+    assert.deepEqual((await chase()).cameras, ["chase"]);
+    await key("Space");
+    assert.deepEqual((await chase()).facing, ["aft"]);
+    await board();
+    await click("cloudView");
+    console.log(
+      "All solo and split crew assignments, pilot input and autopilot passed",
+    );
     await click('diffChoices [data-id="ace"]');
     await click("boardLaunchBtn");
     await step(250);

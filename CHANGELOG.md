@@ -1,5 +1,15 @@
 # Falcon Missions changelog
 
+## v2.32 — Cloudbreak crew selection
+
+Based on [v2.31](https://github.com/tomasgendron/falcon-missions/commit/bfe9edb5b7da70c38f85e19713628f009a34ec1d).
+
+- Choose Pilot, Gunner 1 (upper) or Gunner 2 (lower) before launching solo or local split-screen. Either player can fly. Selecting an occupied seat swaps the roles while keeping each player paired to their mouse.
+- Solo pilots start in chase view by default. Split pilots start in the cockpit. C changes the pilot view. In the cockpit or with a second player, the pilot aims the free turret forward through a gunsight. A lone gunner starts facing aft. With two gunners, the upper gun starts forward and the lower gun aft.
+- In Cloudbreak, W climbs, S dives, A and D steer left and right. Aim with the mouse and click to fire. Space reverses a gunner or the solo chase view. The pilot's wheel changes throttle in 10% steps. With no pilot, either gunner can adjust speed while autopilot steers and climbs into each cloud bank. Gunners still need to defend the ship on the harder settings.
+- ship.js snapshots the crew at launch and routes paired mouse input by player. pursuit.js keeps each view's gun, camera, sight and firing state separate. Autopilot flies the same route and must earn cover by staying inside the cloud for two seconds. Pursuers lead its predictable course more accurately.
+- Browser checks cover all six split pairings, both solo turrets, pilot controls, cloud cover and a return to other missions. The tests simulate Windows bridge packets. Physical two-mouse play remains unverified.
+
 ## v2.31 — Tatooine • Cloudbreak
 
 Based on [v2.30](https://github.com/tomasgendron/falcon-missions/commit/a4cc59a8ffe963016c0252695c1961120c401db1).

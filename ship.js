@@ -6,7 +6,7 @@ import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.31",
+var GAME_VERSION = "v2.32",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -1816,6 +1816,7 @@ onkeydown = (i) => {
       if (!i.repeat) {
         if (e === "escape") leaveMission();
         else if (e === "p") pauseMission();
+        else if (e === "c" && !sortie.over) flightRun.switchView?.();
         else if (e === " " && !sortie.over) flightRun.fire();
         else if (e === "r" && sortie.over) launchMission();
       }
@@ -1960,6 +1961,14 @@ canvas.onpointermove = (i) => {
   }
   if (mode === "gun" || mode === "pilot") {
     if (splitPlaying()) return;
+    if (
+      flightRun?.forwardSight?.(0) &&
+      document.pointerLockElement !== canvas
+    ) {
+      spin.tYaw = (i.clientX / innerWidth - 0.5) * 1.5;
+      spin.tPitch = (0.5 - i.clientY / innerHeight) * 1.15;
+      return;
+    }
     if (d0()) {
       document.pointerLockElement === canvas && sw()
         ? ((spin.tYaw +=
@@ -2040,6 +2049,17 @@ document.addEventListener("pointerlockchange", () => {
 });
 document.addEventListener("pointerlockerror", () => {});
 canvas.onwheel = (i) => {
+  if (
+    sortie?.mission === "pursuit" &&
+    flightRun &&
+    !sortie.over &&
+    !boardMode
+  ) {
+    i.preventDefault();
+    if (!split.active && !combatPaused && i.deltaY)
+      stepThrottle(-Math.sign(i.deltaY));
+    return;
+  }
   if (!(us || oi) && mode !== "ride") {
     if (mode === "hull") {
       ((Kp = THREE.MathUtils.clamp(Kp + i.deltaY * 0.025, 18, 85)),
@@ -8189,6 +8209,49 @@ function inBattle() {
 // Trench Run and Cloudbreak share the helm, station inputs and mission lifecycle.
 let flightRun = null,
   soloStation;
+// Draw the existing Falcon interior over the completed exterior. The near
+// cockpit camera clips out the port. Neither view rotates the shared world.
+function cloudStationArt() {
+  const cabin = new THREE.PerspectiveCamera(74, 1, 0.025, 4.9);
+  cabin.position.copy(pilotEye);
+  cabin.position.x = Ws;
+  cabin.rotation.x = 0.09;
+  const turret = new THREE.Scene(),
+    frame = Zi.clone(),
+    cannons = Po.clone();
+  const gunEye = new THREE.PerspectiveCamera(68, 1, 0.025, 7);
+  const flash = new THREE.PointLight(0xff6644, 0, 5);
+  flash.position.set(0, 1, -2);
+  const key = new THREE.DirectionalLight(0xffebcf, 1.9);
+  key.position.set(2, 3, 4);
+  turret.add(
+    frame,
+    cannons,
+    key,
+    flash,
+    new THREE.HemisphereLight(0xdbeaff, 0x736460, 1.6),
+  );
+  frame.visible = cannons.visible = true;
+  return (pilot, aspect, recoil) => {
+    const view = pilot ? cabin : gunEye;
+    view.aspect = aspect;
+    view.updateProjectionMatrix();
+    frame.scale.x = cannons.scale.x = Math.min(1, aspect * 0.74);
+    cannons.position.z = 0.46 * recoil;
+    flash.intensity = recoil * 4;
+    const background = scene.background,
+      clear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      if (pilot) scene.background = null;
+      renderer.render(pilot ? scene : turret, view);
+    } finally {
+      scene.background = background;
+      renderer.autoClear = clear;
+    }
+  };
+}
 function beginFlightRun() {
   Bi = Mo = false;
   Ns = {};
@@ -8206,9 +8269,14 @@ function beginFlightRun() {
     g.scale.setScalar(size / Math.max(...bounds.getSize(new Vec3()).toArray()));
     return g;
   };
+  if (sortie.mission === "pursuit") {
+    sortie.crew = [...(split.active ? cloudCrew.split : cloudCrew.solo)];
+    sortie.cockpit = split.active || cloudCrew.cockpit;
+  }
   const createRun = sortie.mission === "pursuit" ? createPursuit : createTrench;
   flightRun = createRun({
     getView: () => viewMode,
+    stationsArt: sortie.mission === "pursuit" ? cloudStationArt() : null,
     renderer,
     sortie,
     helm,
@@ -8236,6 +8304,7 @@ function beginFlightRun() {
       vertical: +!!Ns.arrowup - !!Ns.arrowdown,
       side: +!!Ns.arrowright - !!Ns.arrowleft,
       bank: +!!Ns.e - !!Ns.q,
+      steer: +!!Ns.d - !!Ns.a,
       fast: +!!Ns.w,
       slow: +!!Ns.s,
     }),
@@ -8271,7 +8340,7 @@ function advanceFlightRun(dt) {
     const step = Math.min(dt, 0.025);
     dt -= step;
     if (sortie.ship === "falcon") {
-      updateHelm(step);
+      if (sortie.mission !== "pursuit") updateHelm(step);
       if (split.active) {
         updateSpin(split.p1.spin, step, 0, null);
         updateSpin(split.p2.spin, step, qb(), null);
@@ -8280,7 +8349,9 @@ function advanceFlightRun(dt) {
           spin,
           step,
           qb(),
-          document.pointerLockElement ? null : spin.nx,
+          document.pointerLockElement || flightRun.forwardSight?.(0)
+            ? null
+            : spin.nx,
         );
     }
     flightRun.tick(step);
@@ -9298,6 +9369,7 @@ function $C(i, e, t) {
     : (i === "a" || i === "d") && (n[i] = e);
 }
 function helmKeyDown(i, e) {
+  if (sortie?.mission === "pursuit") return false;
   return (i !== "w" && i !== "s" && i !== "a" && i !== "d") ||
     !canSteerFalcon() ||
     !$("board2").hidden ||
@@ -9340,6 +9412,12 @@ function applyHelmPitch() {
     (m1.setFromAxisAngle(oI, -helm.pitch), space.quaternion.multiply(m1));
 }
 function mouseHelm(i, e, t, n) {
+  if (sortie?.mission === "pursuit" && flightRun) {
+    const pilot = sortie.crew.indexOf("pilot");
+    if (e.wheel && (pilot < 0 || pilot === i.slot - 1))
+      stepThrottle(Math.sign(e.wheel));
+    return;
+  }
   let s = Number(e.up) || 0;
   i.slot === 2 && (n & 2 && (helm.p2Right = !0), s & 2 && (helm.p2Right = !1));
   let r = Number(e.wheel) || 0;
@@ -10010,9 +10088,13 @@ function Co(i, e) {
       (r ? " \xB7 NEW BEST" : "") +
       "</div><div>" +
       (split.active
-        ? "TIEs destroyed \u2014 P1 Upper: " +
+        ? "TIEs destroyed — P1 " +
+          (sortie.crew ? cloudRoleNames[sortie.crew[0]] : "Upper") +
+          " " +
           (sortie.p1Kills || 0) +
-          " \xB7 P2 Lower: " +
+          " · P2 " +
+          (sortie.crew ? cloudRoleNames[sortie.crew[1]] : "Lower") +
+          " " +
           (sortie.p2Kills || 0)
         : coop.inMission
           ? "TIEs destroyed \u2014 Host: " +
@@ -10749,6 +10831,77 @@ function lr(i, e, t = "") {
   let n = document.createElement("button");
   return ((n.innerHTML = i), t && (n.className = t), (n.onclick = e), n);
 }
+const cloudCrew = {
+  solo: ["pilot"],
+  split: ["pilot", "lower"],
+  cockpit: false,
+};
+const cloudRoleNames = { pilot: "Pilot", upper: "Gunner 1", lower: "Gunner 2" };
+function showCloudCrew(enabled) {
+  const dual = lobbyMode === "split";
+  const panel = $("cloudCrew"),
+    roles = dual ? cloudCrew.split : cloudCrew.solo;
+  panel.hidden = !enabled;
+  $("boardPick").classList.toggle("cloudBoard", enabled);
+  $("shipPickBlock").hidden = dual || enabled;
+  $("splitPanel").querySelector("h3").textContent = enabled
+    ? "PAIR YOUR MICE"
+    : "LOCAL SPLIT-SCREEN (2 MICE) · DUAL FALCON TURRETS";
+  for (const [i, title] of document
+    .querySelectorAll(".splitPairTitle")
+    .entries()) {
+    title.textContent =
+      "P" +
+      (i + 1) +
+      " · " +
+      (enabled
+        ? cloudRoleNames[cloudCrew.split[i]].toUpperCase()
+        : i
+          ? "LOWER TURRET (YELLOW)"
+          : "UPPER TURRET (RED)");
+  }
+  if (!enabled) return;
+  const rows = $("cloudRows");
+  rows.replaceChildren();
+  roles.forEach((role, index) => {
+    const row = document.createElement("div");
+    row.className = "crewRow";
+    const label = document.createElement("strong");
+    label.textContent = dual ? "P" + (index + 1) : "Solo";
+    row.append(label);
+    for (const [id, name] of Object.entries(cloudRoleNames)) {
+      const button = lr(
+        name + (id === "pilot" ? "" : id === "upper" ? " · Upper" : " · Lower"),
+        () => {
+          const other = roles.indexOf(id);
+          if (other >= 0) roles[other] = roles[index];
+          roles[index] = id;
+          kr();
+        },
+        role === id ? "sel" : "",
+      );
+      button.dataset.role = id;
+      button.setAttribute("aria-pressed", String(role === id));
+      row.append(button);
+    }
+    rows.append(row);
+  });
+  const pilot = roles.indexOf("pilot");
+  $("cloudView").hidden = dual || pilot < 0;
+  $("cloudView").textContent = cloudCrew.cockpit
+    ? "View · Cockpit ⇄"
+    : "View · Chase ⇄";
+  $("cloudView").onclick = () => {
+    cloudCrew.cockpit = !cloudCrew.cockpit;
+    kr();
+  };
+  $("cloudHelm").textContent =
+    pilot < 0
+      ? "Autopilot flies the route"
+      : (dual ? "P" + (pilot + 1) + " pilots" : "Manual flight") +
+        " · Forward gun " +
+        (roles.includes("upper") ? "2" : "1");
+}
 function kr() {
   const network = lobbyMode === "coop" || !!coop.role;
   if (network && ["trench", "pursuit"].includes(choice.mission))
@@ -10829,7 +10982,7 @@ function kr() {
     Array.from(o.children).forEach((A, c) => (A.dataset.id = a[c].id));
   e.querySelector('[data-id="trench"]').hidden = network;
   e.querySelector('[data-id="pursuit"]').hidden = network;
-  i.querySelector('[data-id="xwing"]').disabled = pursuit;
+  showCloudCrew(pursuit);
   let s = BA(choice.mission);
   (($("briefText").textContent = s.brief),
     ($("briefGoal").textContent =
@@ -10839,9 +10992,15 @@ function kr() {
         ? " Fly the X-wing; the Falcon fights alongside you."
         : " Man the Falcon's turret.")));
   if (pursuit) {
+    const dual = lobbyMode === "split",
+      pilot = (dual ? cloudCrew.split : cloudCrew.solo).includes("pilot");
     $("briefGoal").textContent =
-      "↑/↓ climb or dive • Q/E bank • W/S speed • Mouse aims • Click fires • Space flips P1 view" +
-      (lobbyMode === "split" ? " • P2 starts aft" : "");
+      (pilot
+        ? "W/S climb & dive • A/D left & right • C pilot view • "
+        : "Autopilot • ") +
+      "Wheel speed • Click fire • " +
+      (dual || !pilot ? "Space turns gunner" : "Space turns chase view") +
+      (dual ? " • Hide in cloud for 2s" : "");
   }
   if (s.id === "trench") {
     $("briefText").textContent =

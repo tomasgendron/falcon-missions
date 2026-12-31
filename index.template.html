@@ -1970,8 +1970,170 @@
         color: #beeaff;
         font: 12px monospace;
       }
+      .crewHeader,
+      .crewRow {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 6px;
+      }
+      .crewHeader {
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .crewHeader h3 {
+        margin: 0;
+      }
+      #cloudHelm {
+        color: #94e6cd;
+        font-size: 13px;
+        margin-left: auto;
+      }
+      #cloudView {
+        height: 26px;
+        font-size: 12px;
+        border: 1px solid #736046;
+        color: #ffe4ba;
+      }
+      .crewRow strong {
+        font: bold 13px monospace;
+        color: #ffcf91;
+        min-width: 34px;
+      }
+      .crewRow:nth-child(2) strong {
+        color: #9edefd;
+      }
+      .crewRow button {
+        flex: 1;
+        min-height: 32px;
+        height: auto;
+        border: 1px solid #374859;
+        background: #101b25;
+        font-size: 13px;
+        padding: 6px 3px;
+      }
+      .crewRow button.sel {
+        background: #382a1c;
+        color: #ffd599;
+        border-color: #ffc070;
+      }
+      .crewRow:nth-child(2) button.sel {
+        background: #163248;
+        color: #bde8ff;
+        border-color: #98dbff;
+      }
+      body.autoCrew.pursuit #combat::before {
+        content: "Autopilot · Wheel speed · Click fire · Space turn";
+      }
+      @media (min-width: 850px) {
+        .boardcard:has(#boardPick:not([hidden]) #cloudCrew:not([hidden])) {
+          width: min(96%, 1080px);
+          padding: 14px 20px;
+          position: relative;
+        }
+        .boardcard:has(.cloudBoard:not([hidden])) #boardVersion {
+          position: absolute;
+          right: 22px;
+          top: 24px;
+        }
+        #boardPick.cloudBoard {
+          display: grid;
+          grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+          column-gap: 16px;
+          grid-template-areas:
+            "tabs tabs"
+            "missions missions"
+            "crew crew"
+            "diffTitle controls"
+            "diff controls"
+            "lasersTitle controls"
+            "lasers controls"
+            "best controls"
+            "goal goal";
+        }
+        #boardPick.cloudBoard #modeTabs {
+          grid-area: tabs;
+          margin-bottom: 6px;
+        }
+        #boardPick.cloudBoard h3:has(+ #missionChoices) {
+          display: none;
+        }
+        #boardPick.cloudBoard #missionChoices {
+          grid-area: missions;
+          display: grid;
+          grid-template-columns: repeat(7, 1fr);
+          gap: 4px;
+        }
+        #boardPick.cloudBoard .choices button {
+          min-height: 32px;
+          padding: 5px 7px;
+          font-size: 13px;
+          flex-basis: 0;
+        }
+        #boardPick.cloudBoard .choices button small {
+          letter-spacing: 0;
+          font-size: 11px;
+        }
+        #cloudCrew {
+          grid-area: crew;
+        }
+        #boardPick.cloudBoard h3:has(+ #diffChoices) {
+          grid-area: diffTitle;
+        }
+        #boardPick.cloudBoard #diffChoices {
+          grid-area: diff;
+        }
+        #boardPick.cloudBoard h3:has(+ #laserChoices) {
+          grid-area: lasersTitle;
+        }
+        #boardPick.cloudBoard #laserChoices {
+          grid-area: lasers;
+        }
+        #boardPick.cloudBoard #bestLine {
+          grid-area: best;
+          margin-top: 7px;
+        }
+        #boardPick.cloudBoard #briefText {
+          grid-area: controls;
+          align-self: center;
+          padding: 14px;
+          background: #101c28;
+          border-radius: 8px;
+        }
+        #boardPick.cloudBoard:has(#splitPanel:not([hidden])) #briefText {
+          display: none;
+        }
+        #boardPick.cloudBoard #briefGoal {
+          grid-area: goal;
+          margin-top: 8px;
+        }
+        #boardPick.cloudBoard #splitPanel {
+          grid-area: controls;
+          padding: 9px;
+          margin-top: 9px;
+        }
+        #boardPick.cloudBoard #splitHint:empty {
+          display: none;
+        }
+        #boardPick.cloudBoard .splitBridgePill {
+          margin-bottom: 0;
+          font-size: 11px;
+        }
+        #boardPick.cloudBoard .splitPairCard {
+          padding: 6px;
+        }
+        #boardPick.cloudBoard .splitPairTitle {
+          font-size: 11px;
+        }
+        #boardPick.cloudBoard #splitPanel button {
+          padding: 0 7px;
+        }
+        .boardcard:has(.cloudBoard:not([hidden])) .boardrow {
+          margin-top: 8px;
+        }
+      }
       body.pursuit #combat::before {
-        content: "↑/↓ altitude · Q/E bank · Click fire · Space reverse view";
+        content: "WASD fly · Wheel speed · Click fire · C view";
       }
       body.trenchXWing #combat::before {
         content: "C view · W/S speed · Click fire · Space torpedoes";
@@ -2276,6 +2438,10 @@
           </div>
           <h3>MISSION</h3>
           <div class="choices" id="missionChoices"></div>
+          <div id="cloudCrew" hidden>
+            <div class="crewHeader"><h3>FALCON CREW</h3><span id="cloudHelm"></span><button type="button" id="cloudView"></button></div>
+            <div id="cloudRows"></div>
+          </div>
           <h3>DIFFICULTY</h3>
           <div class="choices" id="diffChoices"></div>
           <h3>LASERS</h3>
