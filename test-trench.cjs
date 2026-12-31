@@ -401,7 +401,8 @@ const { pathToFileURL } = require("node:url");
     assert.equal((await state()).helm.throttle, 9);
     await packet("upper", { wheel: 120 });
     // Track an approaching TIE with only P2's independent mouse.
-    await p.evaluate(() => {
+    const firstBurst = await p.evaluate(() => {
+      let burst;
       for (let i = 0; i < 60; i++) {
         const { ties } = combat.pursuit();
         const front = ties.find((a) => a[2] > 65);
@@ -416,8 +417,11 @@ const { pathToFileURL } = require("node:url");
           dy: Math.round((pitch - Math.atan2(y + 1.4, z)) * 300),
         });
         combat.step(0.05);
+        burst ??= combat.pursuit().bursts[0];
       }
+      return burst;
     });
+    assert.equal(firstBurst.shards, 20);
     await packet("lower", { up: 1 });
     await frame();
     console.log("Rear gunner kills", (await chase()).kills);
@@ -429,6 +433,7 @@ const { pathToFileURL } = require("node:url");
     await step(36);
     await frame();
     assert.equal((await chase()).phase, "In cloud");
+    assert.deepEqual((await chase()).bursts, []);
     await step(12);
     assert.equal((await chase()).breaks, 1);
     assert.deepEqual((await chase()).ties, []);
@@ -516,8 +521,26 @@ const { pathToFileURL } = require("node:url");
       await p.mouse.move(512, 320);
       await p.mouse.down();
       await step(3);
+      const first = await chase();
+      assert.deepEqual(first.shots, [1]);
+      assert.deepEqual(first.rows, [1]);
+      await step(1);
+      const second = await chase();
+      assert.deepEqual(second.shots, [2]);
+      assert.deepEqual(second.rows, [-1]);
+      assert.equal(second.volleys.length, 2);
+      for (const pair of second.volleys) {
+        assert.equal(pair.beams.length, 2);
+        assert.notDeepEqual(...pair.beams);
+        assert.ok(Math.abs(pair.origins[0][0] - pair.origins[1][0]) > 0.3);
+      }
+      assert.ok(
+        second.volleys[0].origins[0][1] > second.volleys[1].origins[0][1],
+      );
+      await step(3);
+      assert.deepEqual((await chase()).rows, [1]);
       await p.mouse.up();
-      assert.ok((await chase()).shots[0] > 0);
+      assert.deepEqual((await chase()).shots, [3]);
       await step(125);
       assert.ok((await chase()).breaks === 1);
       await board();

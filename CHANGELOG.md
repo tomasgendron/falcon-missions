@@ -1,5 +1,14 @@
 # Falcon Missions changelog
 
+## v2.33 — Cloudbreak quad lasers and TIE explosions
+
+Based on [v2.32](https://github.com/tomasgendron/falcon-missions/commit/7806903ccf0ccfa9b601ec532fe4cd74ea00ef76).
+
+- Cloudbreak fires two beams per volley, alternating the top and bottom barrel pairs at the space mission interval of 0.324 seconds. Only the active barrels recoil and flash. Each player's firing cycle is independent. Pilot, chase and turret views all show paired fire.
+- Each volley uses one swept hit check, one shot for scoring and one existing sound. The turret view uses the cloned space gun's muzzle positions. Cockpit trails are offset for visibility through the glass.
+- Space and Cloudbreak now share the flash, expanding glow and 20 tumbling fragments in spawnTieBurst and advanceTieBursts. Cloudbreak adds drifting smoke and larger fragments for daylight. Each scene owns its effects. No audio assets or controls changed.
+- npm run build and npm test passed. Browser checks include both barrel rows, separate beams, cadence, debris cleanup, a rear gunner kill and all split seat pairings. Split checks use simulated mouse bridge packets. Physical two-mouse play remains unverified.
+
 ## v2.32 — Cloudbreak crew selection
 
 Based on [v2.31](https://github.com/tomasgendron/falcon-missions/commit/bfe9edb5b7da70c38f85e19713628f009a34ec1d).

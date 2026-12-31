@@ -6,7 +6,7 @@ import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.32",
+var GAME_VERSION = "v2.33",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -7294,27 +7294,28 @@ function kC(i, e = !1, t = null) {
     coop.connected &&
     coop.inMission &&
     Rn({ t: "boom", fx: "tie", p: [pt(i.x), pt(i.y), pt(i.z)], sound: t });
-  let n = Fh(combatRoot, wn),
-    s = Fh(combatRoot, 11196415);
+  spawnTieBurst(i, combatRoot, hA, battleRandom);
+}
+function spawnTieBurst(i, root, bursts, random) {
+  let n = Fh(root, wn),
+    s = Fh(root, 11196415);
   (n.position.copy(i), s.position.copy(i));
   let r = [];
   for (let o = 0; o < 20; o++) {
     let a = new THREE.Mesh(box, M2[o % 3 ? 1 : 0]);
     (a.scale.set(0.049, 0.047, 0.265),
       a.position.copy(i),
-      (a.vel = new Vec3()
-        .randomDirection()
-        .multiplyScalar(2 + battleRandom() * 10)),
-      (a.life = 0.34 + battleRandom() * 0.544),
+      (a.vel = new Vec3().randomDirection().multiplyScalar(2 + random() * 10)),
+      (a.life = 0.34 + random() * 0.544),
       a.lookAt(i.clone().add(a.vel)),
-      combatRoot.add(a),
+      root.add(a),
       r.push(a));
   }
-  hA.push({ star: n, cloud: s, shards: r, age: -0.045 });
+  bursts.push({ star: n, cloud: s, shards: r, age: -0.045 });
 }
-function x2(i) {
-  for (let e = hA.length - 1; e >= 0; e--) {
-    let t = hA[e];
+function advanceTieBursts(i, root, bursts) {
+  for (let e = bursts.length - 1; e >= 0; e--) {
+    let t = bursts[e];
     t.age += i;
     let n = t.age;
     ((t.star.visible = n >= 0 && n < 0.53),
@@ -7334,10 +7335,10 @@ function x2(i) {
         r.visible && (s = !0));
     n >= 1.19 &&
       !s &&
-      (combatRoot.remove(t.star, t.cloud, ...t.shards),
+      (root.remove(t.star, t.cloud, ...t.shards),
       t.star.material.dispose(),
       t.cloud.material.dispose(),
-      hA.splice(e, 1));
+      bursts.splice(e, 1));
   }
 }
 function y2() {
@@ -7345,7 +7346,7 @@ function y2() {
   hA.length = 0;
 }
 function GC(i) {
-  x2(i);
+  advanceTieBursts(i, combatRoot, hA);
   for (let e = fA.length - 1; e >= 0; e--) {
     let t = fA[e],
       n = t.userData;
@@ -8232,13 +8233,39 @@ function cloudStationArt() {
     new THREE.HemisphereLight(0xdbeaff, 0x736460, 1.6),
   );
   frame.visible = cannons.visible = true;
-  return (pilot, aspect, recoil) => {
+  // Match the cloned barrels to the original space turret. Keep flash
+  // materials private so each viewport can use its own colour and timing.
+  const mount = cannons.children[Po.children.indexOf(So)];
+  const guns = beams.map(({ gun, row, flash }) => {
+    const barrel = mount.children[So.children.indexOf(gun)];
+    const flare = barrel.children[gun.children.indexOf(flash)];
+    flare.material = flare.material.clone();
+    barrel.position.z = -1.364;
+    return { barrel, flare, row };
+  });
+  function tips(row, aspect) {
+    cannons.scale.x = Math.min(1, aspect * 0.74);
+    return guns
+      .filter((g) => g.row === row)
+      .map(({ barrel, flare }) => {
+        barrel.position.z = -1.364;
+        return flare.getWorldPosition(new Vec3());
+      });
+  }
+  function draw(pilot, aspect, row, age, lower) {
     const view = pilot ? cabin : gunEye;
     view.aspect = aspect;
     view.updateProjectionMatrix();
     frame.scale.x = cannons.scale.x = Math.min(1, aspect * 0.74);
-    cannons.position.z = 0.46 * recoil;
-    flash.intensity = recoil * 4;
+    for (const g of guns) {
+      const active = row === g.row;
+      g.barrel.position.z =
+        -1.364 + (active ? Math.max(0, 0.112 - age) * 1.24 : 0);
+      g.flare.visible = active && age < 0.064;
+      g.flare.material.color.setHex(lower ? 0xffe84d : 0xff8833);
+    }
+    flash.color.setHex(lower ? 0xffe84d : 0xff6817);
+    flash.intensity = Math.max(0, 0.076 - age) * 158;
     const background = scene.background,
       clear = renderer.autoClear;
     try {
@@ -8250,6 +8277,17 @@ function cloudStationArt() {
       scene.background = background;
       renderer.autoClear = clear;
     }
+  }
+  return {
+    draw,
+    tips,
+    interval: mw,
+    glow: Sb,
+    spawnTieBurst,
+    advanceTieBursts,
+    dispose() {
+      for (const g of guns) g.flare.material.dispose();
+    },
   };
 }
 function beginFlightRun() {

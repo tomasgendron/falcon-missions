@@ -337,6 +337,8 @@ export function createPursuit({
     sight: new T.Vector2(),
     aft: i !== pilot && (!dual || !auto || m.crew[i] === "lower"),
     shots: 0,
+    row: 0,
+    firedAt: -Infinity,
     cam: new T.PerspectiveCamera(66, 1, 0.35, 3400),
     locked: false,
   }));
@@ -354,26 +356,27 @@ export function createPursuit({
   scene.add(shadow);
   const fighters = [],
     bolts = [],
-    sparks = [];
+    blasts = [];
   const beamGeo = keep(
     new T.CylinderGeometry(0.126, 0.126, 1, 7).rotateX(Math.PI / 2),
   );
-  const red = keep(new T.MeshBasicMaterial({ color: 0xff3619 })),
-    green = keep(new T.MeshBasicMaterial({ color: 0x56ff5e }));
   const white = keep(new T.MeshBasicMaterial({ color: 0xfff9cb }));
-  const halos = [0xff2414, 0x53ff4d].map((color) =>
-    keep(
+  const lasers = [
+    [0xffbd5e, 0xff4408],
+    [0xfff08a, 0xffdd22],
+    [0x56ff5e, 0x53ff4d],
+  ].map(([color, halo]) => ({
+    body: keep(new T.MeshBasicMaterial({ color })),
+    halo: keep(
       new T.MeshBasicMaterial({
-        color,
+        color: halo,
         transparent: true,
-        opacity: 0.21,
+        opacity: 0.57,
         depthWrite: false,
         blending: T.AdditiveBlending,
       }),
     ),
-  );
-  const fireball = keep(new T.IcosahedronGeometry(1, 1)),
-    fireMat = keep(new T.MeshBasicMaterial({ color: 0xffc45b }));
+  }));
   const flash = new T.PointLight(0xff8435, 0, 84);
   scene.add(flash);
   const engine = new T.PointLight(0x58cfff, 15, 8);
@@ -433,39 +436,152 @@ export function createPursuit({
       });
     }
   }
+  // Put each space burst into its own moving frame, scaled for the
+  // larger atmospheric fighters. The wreckage keeps some forward speed.
   function explode(p) {
     flash.position.copy(p);
     flash.intensity = 5200;
     sound.blast(0.52, 0.92);
-    for (let i = 0; i < 19; i++) {
-      const g = new T.Mesh(fireball, i % 3 ? fireMat : red);
-      g.position.copy(p);
-      scene.add(g);
-      const v = new V(random() - 0.5, random() - 0.5, random() - 0.5)
+    const root = new T.Group(),
+      bursts = [];
+    scene.add(root);
+    root.position.copy(p);
+    root.scale.setScalar(4.6);
+    stationsArt.spawnTieBurst(new V(), root, bursts, Math.random);
+    // Keep the tumbling fragments legible against a bright horizon.
+    for (const fragment of bursts[0].shards) {
+      fragment.scale.multiply(new V(2.8, 2.8, 3.2));
+      fragment.vel.multiplyScalar(1.65);
+    }
+    // Add a warm backplate to the additive space flash so it reads
+    // against a sunlit sky. Let the hot pockets cool into smoke.
+    const plumes = bursts[0].shards.slice(0, 9).map((shard, i) => {
+      const puff = new T.Sprite(
+        new T.SpriteMaterial({ map: stationsArt.glow, depthWrite: false }),
+      );
+      puff.renderOrder = i === 0 ? -1 : -2;
+      root.add(puff);
+      const dir = shard.vel
+        .clone()
         .normalize()
-        .multiplyScalar(4 + random() * 20);
-      sparks.push({ g, v, life: 0.42 + random() * 0.45 });
+        .multiplyScalar(i === 0 ? 0 : 3 + Math.random() * 3);
+      return { puff, dir, delay: i === 0 ? 0 : Math.random() * 0.12 };
+    });
+    blasts.push({ root, bursts, plumes, speed: velocity * 0.78 });
+    plumeColors(plumes, 0);
+  }
+  function plumeColors(plumes, t) {
+    for (const [i, { puff, dir, delay }] of plumes.entries()) {
+      const age = t - delay;
+      puff.visible = age >= 0;
+      if (!puff.visible) continue;
+      const radius = Math.sqrt(age);
+      puff.position.copy(dir).multiplyScalar(radius);
+      puff.scale.setScalar(i === 0 ? 6 + radius * 7 : 1 + radius * 6);
+      puff.material.color
+        .setHex(i % 2 ? 0xff5408 : 0xffab25)
+        .lerp(smoke, clamp((age - 0.085) * 4.2, 0, 1));
+      puff.material.opacity = clamp(1 - age * 0.93, 0, 1);
     }
   }
-  function fire(origin, dir, enemy, station = 0) {
-    const g = new T.Mesh(beamGeo, enemy ? green : red);
-    const halo = new T.Mesh(beamGeo, halos[+enemy]);
-    halo.scale.set(2.15, 2.15, 1.07);
-    g.add(halo);
+  function clearBlast(b) {
+    for (const { star, cloud } of b.bursts) {
+      star.material.dispose();
+      cloud.material.dispose();
+    }
+    for (const { puff } of b.plumes) puff.material.dispose();
+    scene.remove(b.root);
+  }
+  function advanceBlasts(dt) {
+    flash.intensity *= Math.exp(-dt * 6);
+    for (let i = blasts.length - 1; i >= 0; i--) {
+      const b = blasts[i];
+      b.root.position.z -= b.speed * dt;
+      b.speed *= Math.exp(-dt * 1.5);
+      stationsArt.advanceTieBursts(dt, b.root, b.bursts);
+      const t = b.bursts[0]?.age;
+      if (t === undefined) {
+        clearBlast(b);
+        blasts.splice(i, 1);
+        continue;
+      }
+      plumeColors(b.plumes, Math.max(t, 0));
+    }
+  }
+  const smoke = new T.Color(0x241e1e);
+  function beam(palette) {
+    const g = new T.Mesh(beamGeo, palette.body);
+    const halo = new T.Mesh(beamGeo, palette.halo);
+    halo.scale.set(2.4, 2.4, 1.07);
     const core = new T.Mesh(beamGeo, white);
     core.scale.set(0.45, 0.45, 1.04);
-    g.add(core);
+    g.add(halo, core);
+    scene.add(g);
+    return g;
+  }
+  function enemyShot(origin, dir) {
+    const g = beam(lasers[2]);
     g.position.copy(origin);
     g.lookAt(origin.clone().add(dir));
-    g.scale.set(1.7, 1.7, enemy ? 13 : 18);
-    scene.add(g);
+    g.scale.set(1.7, 1.7, 13);
     bolts.push({
-      g,
-      v: dir.clone().multiplyScalar(enemy ? 270 : 570),
-      enemy,
-      station,
+      p: g.position,
+      meshes: [g],
+      v: dir.clone().multiplyScalar(270),
+      enemy: true,
       life: 1.8,
     });
+  }
+  function volley(v, origin, target) {
+    v.row = v.shots % 2 ? -1 : 1;
+    v.firedAt = m.t;
+    v.shots++;
+    const lower = v.gun === "lower";
+    // Two trails, one swept hit and one score event, as in space.
+    const tips = stationsArt.tips(v.row, v.cam.aspect);
+    const starts = tips.map((tip, i) => {
+      if (!v.pilot) return tip.applyMatrix4(v.cam.matrixWorld);
+      // Keep both trails in the glass despite the pilot seat's offset.
+      if (!v.exterior)
+        return new V(
+          i ? 1.8 : -1.8,
+          (lower ? -1 : 1) * 1.15 + v.row * 0.48,
+          -6,
+        ).applyMatrix4(v.cam.matrixWorld);
+      return new V(i ? 1.12 : -1.12, v.row * 0.45, -2.4)
+        .applyQuaternion(v.cam.quaternion)
+        .add(origin);
+    });
+    const p = starts[0].clone().lerp(starts[1], 0.5);
+    if (v.pilot && !v.exterior) p.copy(origin);
+    const paths = starts.map((start) => target.clone().sub(start).normalize());
+    bolts.push({
+      p,
+      v: target.clone().sub(p).normalize().multiplyScalar(570),
+      meshes: starts.map(() => beam(lasers[+lower])),
+      starts,
+      paths,
+      width: v.pilot ? 0.68 : 0.25,
+      station: v.i,
+      row: v.row,
+      enemy: false,
+      life: 1.8,
+      travel: 0,
+    });
+  }
+  function tracePair(b, dt) {
+    b.travel += dt * 570;
+    const tail = Math.max(0, b.travel - 18);
+    const tip = b.travel + 0.71;
+    for (let i = 0; i < 2; i++) {
+      const g = b.meshes[i],
+        start = b.starts[i],
+        dir = b.paths[i];
+      const head = start.clone().addScaledVector(dir, tip);
+      g.position.copy(start).addScaledVector(dir, (tail + tip) * 0.5);
+      g.lookAt(head);
+      g.scale.set(b.width, b.width, tip - tail);
+    }
   }
   function enemies(dt) {
     for (let i = fighters.length - 1; i >= 0; i--) {
@@ -526,24 +642,16 @@ export function createPursuit({
       const lead = auto ? 0.97 : 0.55;
       toward.x += side * dtHit * lead + (random() - 0.5) * 8;
       toward.y += vertical * dtHit * lead + (random() - 0.5) * 6;
-      fire(p, toward.normalize(), true);
+      enemyShot(p, toward.normalize());
       sound.enemy();
     }
   }
   function projectiles(dt) {
-    flash.intensity *= Math.exp(-dt * 6);
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const a = sparks[i];
-      a.life -= dt;
-      a.g.position.addScaledVector(a.v, dt);
-      if (a.life <= 0) {
-        scene.remove(a.g);
-        sparks.splice(i, 1);
-      } else a.g.scale.setScalar(a.life * 2.3);
-    }
+    advanceBlasts(dt);
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i],
-        p = b.g.position;
+        p = b.p;
+      if (!b.enemy) tracePair(b, dt);
       const path = new T.Line3(p.clone(), p.addScaledVector(b.v, dt));
       const touches = (q, r) =>
         path.closestPointToPoint(q, true, new V()).distanceTo(q) < r;
@@ -573,7 +681,7 @@ export function createPursuit({
           break;
         }
       if (spent) {
-        scene.remove(b.g);
+        scene.remove(...b.meshes);
         bolts.splice(i, 1);
       }
       if (m.over) return;
@@ -660,18 +768,8 @@ export function createPursuit({
         target.z -=
           (velocity * pos.distanceTo(target)) /
           (570 + (v.back ? velocity : -velocity));
-      if (!v.exterior && !v.pilot) {
-        // Offset the muzzle from the eye so the shot is visible travelling
-        // from the overhead barrels to the point under this station's sight.
-        origin.add(
-          new V(v.shots % 2 ? 0.35 : -0.35, 1, -3).applyQuaternion(
-            cam.quaternion,
-          ),
-        );
-      }
-      v.shots++;
-      fire(origin, target.sub(origin).normalize(), false, v.i);
-      s.fireCool = 0.19;
+      volley(v, origin, target);
+      s.fireCool = stationsArt.interval;
       m.shots++;
       sound.gun();
     }
@@ -966,10 +1064,12 @@ export function createPursuit({
       renderer.setViewport(start, 0, width, h);
       renderer.render(composite, screen);
       if (!v.exterior)
-        stationsArt(
+        stationsArt.draw(
           v.pilot,
           width / h,
-          Math.max(0, (v.s.fireCool - 0.085) / 0.105),
+          v.row,
+          m.t - v.firedAt,
+          v.gun === "lower",
         );
       renderer.setScissorTest(false);
       ctx.save();
@@ -1030,6 +1130,19 @@ export function createPursuit({
         v.exterior ? "chase" : v.pilot ? "cockpit" : "turret",
       ),
       shots: views.map((v) => v.shots),
+      rows: views.map((v) => v.row),
+      volleys: bolts
+        .filter((b) => !b.enemy)
+        .map((b) => ({
+          station: b.station,
+          row: b.row,
+          origins: b.starts.map((p) => p.toArray()),
+          beams: b.meshes.map((g) => g.position.toArray()),
+        })),
+      bursts: blasts.map((b) => ({
+        age: b.bursts[0].age,
+        shards: b.bursts[0].shards.filter((x) => x.visible).length,
+      })),
       sights: views.map((v) => v.sight.toArray()),
       facing: views.map((v) => (v.back ? "aft" : "forward")),
       kills: [m.p1Kills, m.p2Kills],
@@ -1041,6 +1154,8 @@ export function createPursuit({
     dispose() {
       document.body.classList.remove("trench", "pursuit", "autoCrew");
       hud.remove();
+      for (const b of blasts) clearBlast(b);
+      stationsArt.dispose();
       deck.dispose();
       for (const x of owned) x.dispose();
       renderer.setScissorTest(false);
