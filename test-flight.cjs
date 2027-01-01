@@ -49,6 +49,42 @@ const { chromium } = require("playwright"),
     const frames = {};
     let previous = 0;
     for (const n of [1, 73, 123, 161, 190, 281]) {
+      if (n === 73) {
+        await step(67 - previous);
+        // Replay five 85 ms steps at about 30 fps. Measure the bright cloud
+        // edge in the forward pane, avoiding cockpit trim and the horizon.
+        const { shimmer, contrast } = await p.evaluate(() => {
+          const src = document.querySelector("canvas");
+          const ctx = document.createElement("canvas").getContext("2d", {
+            willReadFrequently: true,
+          });
+          let older,
+            last,
+            flicker = 0,
+            detail = 0,
+            count = 0;
+          for (let frame = 0; frame < 13; frame++) {
+            window.tick((window.t += (5 * 85) / 13));
+            ctx.drawImage(src, 434, 245, 86, 37, 0, 0, 86, 37);
+            const now = ctx.getImageData(0, 0, 86, 37).data;
+            if (older) {
+              // A second difference discounts steady brightness changes.
+              for (let i = 1; i < now.length; i += 4) {
+                if ((i >> 2) % 86 >= 76) continue;
+                flicker += Math.abs(now[i] - 2 * last[i] + older[i]);
+                detail += Math.abs(now[i] - now[i + 40]);
+                count++;
+              }
+            }
+            older = last;
+            last = now;
+          }
+          return { shimmer: flicker / count, contrast: detail / count };
+        });
+        assert.ok(shimmer < 8, "cloud shimmer " + shimmer);
+        assert.ok(contrast > 6, "cloud detail " + contrast);
+        previous = 72;
+      }
       frames[n] = await step(n - previous, true);
       previous = n;
       assert.deepEqual(errors, []);

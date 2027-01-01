@@ -38,14 +38,18 @@ function makeCloudNoise() {
       }
   }
   const map = new T.Data3DTexture(
-    Uint8Array.from(field, (v) => Math.round((0.5 + v) * 255)),
+    Uint8Array.from(field, (v) =>
+      Math.round(T.MathUtils.clamp(0.5 + v, 0, 1) * 255),
+    ),
     size,
     size,
     size,
   );
   map.format = T.RedFormat;
   map.wrapS = map.wrapT = map.wrapR = T.RepeatWrapping;
-  map.magFilter = map.minFilter = T.LinearFilter;
+  map.generateMipmaps = true;
+  map.magFilter = T.LinearFilter;
+  map.minFilter = T.LinearMipmapLinearFilter;
   map.needsUpdate = true;
   return map;
 }
@@ -90,12 +94,18 @@ export function makeCloudDeck(pursuit = false) {
         uniform vec2 depthRange,bank;
       #endif
 
-      float shape(vec3 p){
+      #ifdef PURSUIT
+      const float baseScale=.32;
+      #else
+      const float baseScale=.34;
+      #endif
+      float shape(vec3 p,float lod){
+        float fieldValue=textureLod(field,p*baseScale,lod).r;
         #ifdef PURSUIT
         float edge=abs(p.z-bank.x);
         float core=1.-smoothstep(bank.y*.55,bank.y,edge);
         float layer=abs(p.y-1.55);
-        float cloud=texture(field,p*.32).r-.44-.45*layer;
+        float cloud=fieldValue-.44-.45*layer;
         return cloud+.15*core-.55*smoothstep(bank.y,bank.y+1.6,edge);
         #else
         float profile=max((1.5-p.y)*.46,(p.y-1.5)*.29);
@@ -103,8 +113,12 @@ export function makeCloudDeck(pursuit = false) {
         float bank=smoothstep(2.9,4.65,-p.z)*(1.-smoothstep(5.8,7.9,-p.z));
         float clearing=1.-smoothstep(2.8,5.2,length(p.xz));
         float tower=1.-smoothstep(.27,1.,length((p-vec3(.45,1.64,-5.05))*vec3(.84,1.2,.54)));
-        return texture(field,p*.34).r - .475 - profile + .075*bank - .245*clearing + .195*tower;
+        return fieldValue - .475 - profile + .075*bank - .245*clearing + .195*tower;
         #endif
+      }
+      float detail(vec3 p,float lod){
+        return (textureLod(field,p*1.57,lod+log2(1.57/baseScale)).r-.5)*.43
+              +(textureLod(field,p*4.82,lod+log2(4.82/baseScale)).r-.5)*.155;
       }
       void main(){
         vec3 dir;
@@ -112,7 +126,8 @@ export function makeCloudDeck(pursuit = false) {
           vec2 angle=(st-.5)*vec2(6.2831853,3.14159265);
           dir=vec3(sin(angle.x)*cos(angle.y),sin(angle.y),-cos(angle.x)*cos(angle.y));
         }else dir=normalize(orientation*vec3((2.*st-1.)*scale,-1.));
-        float dy=abs(dir.y)<.0001?.0001:dir.y;
+        float cone=max(length(dFdx(dir)),length(dFdy(dir)));
+        float dy=abs(dir.y)<.0001?(dir.y<0.?-.0001:.0001):dir.y;
         vec2 slab=(vec2(.72,2.78)-eye.y)/dy;
         float start=max(0.,min(slab.x,slab.y));
         float end=min(19.,max(slab.x,slab.y));
@@ -123,20 +138,31 @@ export function makeCloudDeck(pursuit = false) {
         end=min(end,viewZ*length(vec3((2.*st-1.)*scale,1.)));
         #endif
         if(start>=end){gl_FragColor=vec4(0.);return;}
-        vec3 seed=fract(gl_FragCoord.xyx*vec3(.1031,.103,.0973));
-        seed+=dot(seed,seed.yzx+33.33);
-        float jitter=.1+.8*fract((seed.x+seed.y)*seed.z);
         float sun=max(0.,dot(lightDir,dir));
         float glint=pow(sun,26.);
         vec4 cloud=vec4(0.);
-        // Concentrate samples close to the glass, where detail moves fastest.
-        float dist=start;
-        for(int i=0;i<62;i++){
-          float stride=min(end-dist,min(.038+.067*dist,max(.036,(end-start)/38.)));
-          vec3 p=eye+dir*(dist+jitter*stride);
-          float f=shape(p);
-          if(f>-.095){
-            f+=(texture(field,p*1.57).r-.5)*.43+(texture(field,p*4.82).r-.5)*.155;
+        // Keep adjacent rays on the same shells, even across depth edges.
+        // Skip straight to the shell that contains the slab entry.
+        const float growth=1.055;
+        const float offset=.6;
+        float dist=offset*(pow(growth,floor(log(1.+start/offset)/log(growth)))-1.);
+        // 66 geometric steps cover the full 19-unit view from inside a cloud.
+        for(int i=0;i<66;i++){
+          float spacing=(dist+offset)*(growth-1.);
+          float stride=min(end-dist,spacing);
+          float mid=dist+.5*stride;
+          vec3 p=eye+dir*mid;
+          // Filter the volume at each scale for the pixel footprint and
+          // spacing along the ray. Explicit LOD also works after early exits.
+          float span=max(cone*mid,.16*spacing);
+          float lod=log2(float(textureSize(field,0).x)*span*baseScale);
+          float f=shape(p,lod);
+          if(f>-.12){
+            // Two samples for wisps preserve small curls without doubling
+            // the shadow and lighting work for the entire volume.
+            vec3 delta=dir*(.25*stride);
+            float wisps=.5*(detail(p-delta,lod)+detail(p+delta,lod));
+            f+=wisps*smoothstep(-.12,-.05,f);
             float density=smoothstep(-.014,.144,f);
             density*=smoothstep(.72,.99,p.y)*(1.-smoothstep(2.4,2.78,p.y));
             #ifdef PURSUIT
@@ -147,8 +173,8 @@ export function makeCloudDeck(pursuit = false) {
             if(density>.001){
               // Let soft shafts of light move through the near mist.
               float nearMist=1.-smoothstep(.12,.76,dist);
-              float shortShade=max(0.,shape(p+lightDir*.14));
-              float farShade=max(0.,shape(p+lightDir*.49));
+              float shortShade=max(0.,shape(p+lightDir*.14,lod));
+              float farShade=max(0.,shape(p+lightDir*.49,lod));
               float lit=exp(-shortShade*11.-farShade*15.-max(0.,f)*3.5);
               float top=smoothstep(.88,2.46,p.y);
               vec3 ambient=mix(vec3(.043,.069,.13),vec3(.155,.235,.345),top);
@@ -156,7 +182,7 @@ export function makeCloudDeck(pursuit = false) {
               vec3 color=ambient+beam+vec3(.078,.052,.031)*glint;
               color+=vec3(.16,.11,.064)*smoothstep(.42,.9,lit)*glint;
               if(nearMist>0.){
-                float veil=texture(field,p*1.32+vec3(.23,.0,.17)).r;
+                float veil=textureLod(field,p*1.32+vec3(.23,.0,.17),lod+log2(1.32/baseScale)).r;
                 color+=vec3(.115,.128,.15)*nearMist*smoothstep(.28,.77,veil);
               }
               color=mix(color,vec3(.3,.336,.414),smoothstep(3.,17.,dist)*.75);

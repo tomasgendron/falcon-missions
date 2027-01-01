@@ -1,5 +1,29 @@
 # Falcon Missions changelog
 
+## v2.43 — Steadier clouds
+
+Based on local v2.42, following [v2.40](https://github.com/tomasgendron/falcon-missions/commit/a1c6f5ff44a3b20f6dcdd52976d2e55ccbec79a8). This release brings [v2.37](https://github.com/tomasgendron/falcon-missions/commit/f6dbdb71564a6894e7c49fd5c6d59b1310515a21) on GitHub Pages up to date with the changes below.
+
+- Reduced the sparkling grain on cloud edges during takeoff and Cloudbreak, including both split-screen views. Distant wisps are softer. The cloud banks, warm highlights and close mist remain volumetric.
+- In flight.js, neighboring rays sample consistent distances instead of using per-pixel jitter. Mipmapped 3D noise filters detail by pixel size and ray spacing. Two samples resolve finer wisps per step. Each camera still uses its own view and depth, with no accumulated frames.
+- Controls, mission timing, mouse bridge and audio are unchanged.
+- Verified the climb from below, inside and above the cloud layer and checked Cloudbreak's pilot and rear gunner views. The new test-flight.cjs check measures rapid brightness changes and local contrast in the forward pane over 13 frames. Mean absolute second difference in the green channel fell from 13.18 to 3.24 on the same Chrome replay at 860 × 510. This is a sample of the climb, not a whole-game measurement.
+
+## v2.42 — Cartoon crew pilot (local build)
+
+Based on the local v2.41 build following [v2.40](https://github.com/tomasgendron/falcon-missions/commit/a1c6f5ff44a3b20f6dcdd52976d2e55ccbec79a8).
+
+- Replaced the photo-colored face with a stylized 3D sculpt. The pilot has larger blue eyes, animated eyelids and brows, swept blond locks, light stubble and a half-smile. The seated camera has a slightly wider field of view.
+- pilot.js generates the colors and geometry procedurally. The v2.41 portrait data is no longer part of the game or needed to build it.
+- Controls, audio, nap timing and the repair sequence are unchanged. Visual checks cover the seated portrait, side profile, closed eyes and wake-up under the alarm light.
+
+## v2.41 — Crew portrait (local prototype)
+
+Based on [v2.40](https://github.com/tomasgendron/falcon-missions/commit/a1c6f5ff44a3b20f6dcdd52976d2e55ccbec79a8).
+
+- The bunk sequence introduced a pilot with swept blond hair, light stubble, a navy shirt and rolled sleeves. A closer camera follows the pilot sitting down. The procedural pilot in v2.42 superseded this prototype before release.
+- Controls, mission inputs, audio and repair timing are unchanged. The visual check covers the seated pose, side profile, sleep and wake-up under the alarm light.
+
 ## v2.40 — Crew quarters and emergency repairs
 
 Based on [v2.39](https://github.com/tomasgendron/falcon-missions/commit/4e594885c70cb15974da90042f9f2eb7c2052333).

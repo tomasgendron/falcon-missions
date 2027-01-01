@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sculptHead, dressPilot } from "./pilot.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -137,94 +138,12 @@ export function createQuarters(scene, fabric) {
   }
   const actor = node(bed);
   actor.name = "Relief pilot";
-  const suit = 0x263141,
-    trim = 0xc48a48,
-    shirt = 0xd6c6a2,
-    sleeve = 0xb3a388;
-  const skin = 0xbb7650,
-    hair = 0x21191b;
   const hips = node(actor),
     spine = node(hips),
-    head = node(spine, 0, 0.617, 0);
-  oval(hips, suit, 0, 0.018, 0, 0.184, 0.123, 0.138);
-  box(spine, shirt, 0, 0.295, 0, 0.354, 0.423, 0.215);
-  oval(spine, skin, 0, 0.522, 0, 0.075, 0.112, 0.075);
-  box(spine, belt, 0, 0.109, 0, 0.378, 0.073, 0.266);
-  box(spine, bronze, 0, 0.11, 0.142, 0.106, 0.063, 0.022);
-  box(spine, 0x424247, 0, 0.11, 0.156, 0.074, 0.034, 0.012);
-  box(spine, suit, 0, 0.32, -0.092, 0.385, 0.414, 0.103);
-  for (const s of [-1, 1]) {
-    box(spine, suit, 0.135 * s, 0.322, 0, 0.13, 0.403, 0.276).rotation.z =
-      -s * 0.102;
-    box(spine, belt, s * 0.15, 0.228, 0.137, 0.104, 0.11, 0.037);
-    box(spine, trim, s * 0.15, 0.258, 0.16, 0.098, 0.015, 0.008);
-    box(spine, shirt, s * 0.059, 0.477, 0.11, 0.061, 0.14, 0.044).rotation.z =
-      -s * 0.47;
-    box(spine, leather, s * 0.18, 0.111, 0, 0.075, 0.11, 0.139);
-  }
-  box(spine, 0x434852, -0.133, 0.368, 0.15, 0.099, 0.071, 0.019);
-  for (let i = 0; i < 3; i++)
-    box(
-      spine,
-      light(i === 2 ? 0xff9d35 : 0x7de0ed),
-      -0.164 + i * 0.029,
-      0.373,
-      0.162,
-      0.019,
-      0.029,
-      0.008,
-    );
-  // Original pilot with a swept dark fringe, expressive brows and a work vest.
-  oval(head, skin, 0, 0.038, 0, 0.133, 0.159, 0.131);
-  oval(head, skin, 0, -0.014, 0.036, 0.116, 0.111, 0.105);
-  oval(head, skin, 0, -0.077, 0.061, 0.076, 0.048, 0.069);
-  oval(head, 0xc57c55, 0, -0.004, 0.136, 0.021, 0.047, 0.027);
-  oval(head, 0x773e31, 0, -0.053, 0.137, 0.037, 0.006, 0.005);
-  oval(head, hair, 0, 0.087, -0.032, 0.15, 0.155, 0.144);
-  const eyes = [],
-    brows = [],
-    lids = [];
-  for (const s of [-1, 1]) {
-    oval(head, skin, 0.126 * s, 0, -0.002, 0.028, 0.042, 0.024);
-    const eye = node(head, 0.049 * s, 0.029, 0.124);
-    oval(eye, 0xffe4c4, 0, 0, 0, 0.032, 0.015, 0.009);
-    oval(eye, 0x365056, 0, 0, 0.007, 0.012, 0.014, 0.006);
-    oval(eye, 0x191613, 0, 0, 0.01, 0.007, 0.01, 0.005);
-    oval(eye, light(0xfff1dc), -0.004, 0.004, 0.014, 0.003, 0.003, 0.002);
-    eyes.push(eye);
-    lids.push(oval(head, hair, 0.049 * s, 0.029, 0.133, 0.029, 0.003, 0.004));
-    const brow = oval(head, hair, 0.054 * s, 0.061, 0.121, 0.04, 0.009, 0.009);
-    brow.rotation.z = s * 0.17;
-    brows.push(brow);
-    for (let j = 0; j < 6; j++) {
-      const lock = oval(
-        head,
-        j % 2 ? 0x342321 : hair,
-        s * (0.108 + 0.014 * Math.sin(j)),
-        0.04,
-        0.067 - j * 0.037,
-        0.043,
-        0.115 + 0.011 * j,
-        0.038,
-      );
-      lock.rotation.x = 0.25 - 0.04 * j;
-      lock.rotation.z = s * 0.18;
-    }
-  }
-  for (let j = 0; j < 7; j++) {
-    const lock = oval(
-      head,
-      j % 2 ? hair : 0x372421,
-      0.095 - j * 0.029,
-      0.136 + 0.016 * Math.sin(j * 0.86),
-      0.078 + 0.02 * Math.sin(j * 0.63),
-      0.038,
-      0.091,
-      0.044,
-    );
-    lock.rotation.z = j === 0 ? -0.43 : 0.6;
-    lock.rotation.x = -0.37;
-  }
+    head = node(spine, 0, 0.669, 0.006);
+  const blink = sculptHead(head, oval);
+  const sleeves = dressPilot(spine, hips, box, oval);
+  const skin = 0xc78b73;
   const limbs = [];
   for (const s of [-1, 1]) {
     const arm = node(actor),
@@ -233,14 +152,22 @@ export function createQuarters(scene, fabric) {
     const thigh = node(actor),
       shin = node(actor),
       boot = node(actor);
-    oval(arm, shirt, 0, 0.46, 0, 0.079, 0.63, 0.081);
-    oval(arm, sleeve, 0, 0.94, 0, 0.079, 0.135, 0.079);
-    oval(fore, skin, 0, 0.46, 0, 0.058, 0.58, 0.057);
-    oval(fore, belt, 0, 0.79, 0, 0.059, 0.145, 0.059);
-    oval(hand, skin, 0, 0, 0, 0.056, 0.071, 0.05);
-    oval(hand, skin, -s * 0.047, -0.003, 0.014, 0.022, 0.043, 0.024);
-    oval(thigh, suit, 0, 0.46, 0, 0.104, 0.64, 0.103);
-    oval(shin, suit, 0, 0.41, 0, 0.081, 0.64, 0.079);
+    sleeves(arm, fore, thigh, shin);
+    oval(hand, skin, 0, -0.008, 0, 0.046, 0.058, 0.039);
+    for (let digit = 0; digit < 4; digit++) {
+      oval(
+        hand,
+        skin,
+        (digit - 1.5) * 0.019,
+        0.043,
+        0.011,
+        0.011,
+        0.039 - 0.005 * Math.abs(1 - digit),
+        0.015,
+      );
+    }
+    oval(hand, skin, -s * 0.039, 0.009, 0.017, 0.018, 0.036, 0.019).rotation.z =
+      s * 0.42;
     oval(shin, belt, 0, 0.74, 0, 0.086, 0.44, 0.086);
     oval(shin, leather, 0, 0.47, 0, 0.089, 0.081, 0.089);
     box(boot, belt, 0, -0.03, 0.038, 0.151, 0.154, 0.259);
@@ -317,14 +244,11 @@ export function createQuarters(scene, fabric) {
       0.27 * Math.sin(t * 2) * (1 - lie) - 0.68 * lie,
       0.08 * asleep,
     );
-    for (const eye of eyes) {
-      eye.visible = asleep < 0.92;
-      eye.scale.y =
-        1 -
-        0.96 * Math.max(asleep, Math.pow(Math.max(0, Math.sin(t * 3.8)), 86));
-    }
-    for (const lid of lids) lid.visible = asleep >= 0.92;
-    for (const brow of brows) brow.position.y = 0.061 + 0.017 * alarm;
+    blink(
+      Math.max(asleep, Math.pow(Math.max(0, Math.sin(t * 3.8)), 86)),
+      t,
+      alarm,
+    );
     // Lift the satchel by its handle and the datapad by its edge, then set
     // both down beside the foot of the bed before getting in.
     const reach = ease(0.29, 1.08) - ease(2.18, 2.62);
@@ -361,13 +285,13 @@ export function createQuarters(scene, fabric) {
       segment(shin, knee, foot);
       boot.position.copy(foot);
       boot.rotation.set(-1.4 * swing, yaw, 0, "YXZ");
-      const shoulder = local(local(v(s * 0.212, 0.434, 0), spine), hips);
+      const shoulder = local(local(v(s * 0.197, 0.421, 0), spine), hips);
       const grip = local(v(s * 0.235, -0.063, 0.088), hips);
       grip.lerp(
         s < 0 ? local(v(0, 0.324, 0), bag) : local(v(0, 0.007, 0.112), pad),
         reach,
       );
-      grip.lerp(v(-0.097, 0.992, 0.5 - s * 0.217), sit - swing);
+      grip.lerp(v(-0.23 + s * 0.213, 0.945, 0.37), sit - swing);
       grip.lerp(v(0.06, 1.008, -s * 0.22), swing);
       const pull =
         ease(4.64, 5.17) -
@@ -381,7 +305,7 @@ export function createQuarters(scene, fabric) {
       const elbow = joint(
         shoulder,
         grip,
-        v(s * Math.cos(yaw), -1, -s * Math.sin(yaw) - 0.36),
+        v(s * Math.cos(yaw), -1 + 1.56 * pull, -s * Math.sin(yaw) - 0.36),
         0.308,
       );
       segment(arm, shoulder, elbow);
@@ -392,7 +316,8 @@ export function createQuarters(scene, fabric) {
     const close = ease(4.82, 9.95) - ease(11.13, 12.96);
     const dim = ease(6.81, 8.2) - alarm;
     lamp.color.setHex(alarm > 0 ? 0xff3b16 : 0xffc38a);
-    lamp.intensity = 1.5 - 1.24 * dim + alarm * (1.6 + 1.38 * Math.sin(t * 9));
+    lamp.intensity =
+      0.52 - 0.42 * dim + alarm * (0.85 + 0.76 * Math.sin(t * 9));
     const eye = v(
       0.81 - 0.84 * ease(0, 3.5),
       1.77 + 0.22 * sit,
@@ -403,9 +328,12 @@ export function createQuarters(scene, fabric) {
       1.143 + 0.077 * (1 - sit),
       0.38 + 0.27 * (1 - sit),
     ).lerp(v(-0.49, 1.115, 0), close);
+    const portrait = ease(1.92, 3.04) - ease(3.52, 4.57);
+    eye.lerp(v(-0.18, 1.64, 2.02), portrait);
+    focus.lerp(v(-0.12, 1.442, 0.59), portrait);
     cam.position.copy(bed.localToWorld(eye));
     cam.lookAt(bed.localToWorld(focus));
-    cam.fov = 54 + Math.max(0, 1.32 - cam.aspect) * 38;
+    cam.fov = 54 - 11 * portrait + Math.max(0, 1.32 - cam.aspect) * 38;
     cam.updateProjectionMatrix();
     return dim;
   }
