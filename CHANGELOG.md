@@ -1,5 +1,14 @@
 # Falcon Missions changelog
 
+## v2.36 — Pip the astromech
+
+Based on [v2.35](https://github.com/tomasgendron/falcon-missions/commit/c2ac1bd5ea2ad0dc8f39049f839be0c027a4add4).
+
+- Press 4 just after boarding to meet Pip in the main hold. He swivels his dome, nods and chirps when you approach. After a greeting he returns to his job. He waits for the mechanic's greeting to finish before chiming in, and observes the game sound toggle.
+- Pip starts by scanning the floor hatch. He then rolls between eight stops, extending a probe, sweeping a scan beam and checking equipment. He steers aside for the player and mechanic without changing player collision or inventory.
+- astromech.js owns the model, animations and independent job schedule. createCrewRoutes in mechanic.js supplies both crew members with the same deck routes. ship.js synthesizes the electronic chirps with the existing tone player. combat.astromech() exposes droid state.
+- Browser tests cover the greeting, floor scan, multiple maintenance stops and the existing crew and mission checks. No new controls or changes to mission inputs.
+
 ## v2.35 — Roaming Wookiee mechanic
 
 Based on [v2.34](https://github.com/tomasgendron/falcon-missions/commit/001d59b22c907ceb6424203ccce6f5f46cddad3d).

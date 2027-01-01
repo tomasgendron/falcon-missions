@@ -6,9 +6,10 @@ import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-import { createMechanic } from "./mechanic.js";
+import { createMechanic, createCrewRoutes } from "./mechanic.js";
+import { createAstromech } from "./astromech.js";
 import greeting from "./greeting.json";
-var GAME_VERSION = "v2.35",
+var GAME_VERSION = "v2.36",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -11374,8 +11375,9 @@ function renderLoop(i) {
     n = +!!keys.d - !!keys.a,
     s = +!!keys.arrowleft - !!keys.arrowright,
     r = +!!keys.arrowup - !!keys.arrowdown;
-  if (mechanic.tick(e, !onGround && !boardMode && !mode && !sortie))
-    dirty = true;
+  const crewActive = !onGround && !boardMode && !mode && !sortie;
+  if (mechanic.tick(e, crewActive)) dirty = true;
+  if (astromech.tick(e, crewActive)) dirty = true;
   if (
     (mouseWalk && !canWalkWithMouse() && (mouseWalk = null),
     animateDoor(e),
@@ -11499,6 +11501,7 @@ window.combat = {
   pursuit: () =>
     sortie?.mission === "pursuit" ? (flightRun?.state() ?? null) : null,
   mechanic: () => mechanic.state(),
+  astromech: () => astromech.state(),
   checkCrewRoutes: () => mechanic.checkRoutes(),
   end: (i, e) => Co(i, e),
   hurt: (i) => kh(i),
@@ -13191,7 +13194,9 @@ function animateDoor(dt) {
     n && (t.textContent = doorOpen ? "E \xB7 Close door" : "E \xB7 Open door"));
 }
 effects.mechanicGreeting = greeting;
+const crewRoutes = createCrewRoutes(walk);
 const mechanic = createMechanic({
+  routes: crewRoutes,
   scene,
   cam,
   walk,
@@ -13199,5 +13204,45 @@ const mechanic = createMechanic({
     if (muted) return;
     _r();
     sample("mechanicGreeting", gain, pitch, 0, pan);
+  },
+});
+const astromech = createAstromech({
+  scene,
+  cam,
+  walk,
+  routes: crewRoutes,
+  mechanic,
+  chirp(gain, rate) {
+    if (muted) return;
+    _r();
+    for (const [start, end, delay, duration] of [
+      [590, 1670, 0, 0.19],
+      [1820, 1310, 0.12, 0.14],
+      [950, 2420, 0.29, 0.23],
+      [1550, 510, 0.47, 0.35],
+    ]) {
+      const voice = tone(
+        start * rate,
+        end * rate,
+        gain,
+        duration,
+        "sine",
+        delay,
+      );
+      if (voice)
+        voice.frequency.setTargetAtTime(
+          end * rate,
+          fx.currentTime + delay + duration * 0.48,
+          0.019,
+        );
+      tone(
+        start * rate * 0.5,
+        end * rate * 0.5,
+        gain * 0.22,
+        duration,
+        "triangle",
+        delay,
+      );
+    }
   },
 });

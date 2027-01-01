@@ -445,7 +445,7 @@ const routes = [
     [-5.62, -7.02],
   ],
 ];
-function buildRoutes() {
+export function createCrewRoutes(walk) {
   const nodes = [],
     jobs = [];
   for (const [parent, points, label, action, target] of routes) {
@@ -461,7 +461,25 @@ function buildRoutes() {
     }
     jobs.push({ id: last, label, action, target });
   }
-  return { nodes, jobs };
+  const hatch = nodes.length;
+  nodes.push({ at: [-2.38, -5.38], neighbours: [20] });
+  nodes[20].neighbours.push(hatch);
+  function clear(a, b) {
+    const steps = Math.ceil(distance(a, b) / 0.1);
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      if (!walk(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        return false;
+    }
+    return true;
+  }
+  return {
+    nodes,
+    jobs,
+    hatch,
+    clear,
+    pathTo: (from, to) => route(nodes, from, to),
+  };
 }
 function route(nodes, from, to) {
   const queue = [[from]],
@@ -477,10 +495,10 @@ function route(nodes, from, to) {
   }
   throw Error("Disconnected crew route");
 }
-export function createMechanic({ scene, cam, walk, greet }) {
+export function createMechanic({ scene, cam, walk, greet, routes }) {
   const { root, hips, chest, head, arms, legs, eyes, jaw, wrench, display } =
     buildMechanic();
-  const { nodes, jobs } = buildRoutes();
+  const { nodes, jobs, clear, pathTo } = routes;
   root.name = "Wookiee mechanic";
   scene.add(root);
   root.visible = false;
@@ -504,17 +522,8 @@ export function createMechanic({ scene, cam, walk, greet }) {
   function choose() {
     const options = jobs.filter((j) => j !== job);
     job = options[Math.floor(Math.random() * options.length)];
-    path = route(nodes, at, job.id);
+    path = pathTo(at, job.id);
     workLeft = 4.2 + Math.random() * 4;
-  }
-  function clear(a, b) {
-    const steps = Math.ceil(distance(a, b) / 0.1);
-    for (let k = 1; k < steps; k++) {
-      const t = k / steps;
-      if (!walk(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
-        return false;
-    }
-    return true;
   }
   function pose(dt, look) {
     const wave = smoothstep(hello, 0, 0.36) * smoothstep(2.02 - hello, 0, 0.33);
@@ -642,6 +651,8 @@ export function createMechanic({ scene, cam, walk, greet }) {
   }
   return {
     tick,
+    position: root.position,
+    isGreeting: () => hello > 0,
     state: () => ({
       position: [x, z],
       task: job.label,

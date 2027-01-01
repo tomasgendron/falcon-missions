@@ -75,7 +75,9 @@ async function main() {
     if (!process.env.BASELINE) {
       await preview("pad");
       const crew = () => p.evaluate(() => combat.mechanic());
+      const droid = () => p.evaluate(() => combat.astromech());
       assert.equal((await crew()).calls, 0);
+      assert.equal((await droid()).visible, false);
       await p.evaluate(() => {
         window.greetings = 0;
         const start = AudioBufferSourceNode.prototype.start;
@@ -88,6 +90,16 @@ async function main() {
           return start.apply(this, args);
         };
       });
+      await key("4");
+      await step(6);
+      assert.equal((await droid()).greeting, true);
+      assert.equal((await droid()).visible, true);
+      assert.equal((await droid()).probe, false);
+      await preview("astromech");
+      await step(28);
+      assert.equal((await droid()).calls, 1);
+      assert.equal((await droid()).scanning, true);
+      assert.equal((await crew()).calls, 0);
       await key("3");
       assert.deepEqual(await p.evaluate(() => combat.checkCrewRoutes()), []);
       assert.equal((await crew()).greeting, true);
@@ -118,6 +130,8 @@ async function main() {
       };
       await approach(17);
       await holdKey("w", 12);
+      assert.ok((await droid()).rolling);
+      assert.notDeepEqual((await droid()).position, [-2.38, -5.38]);
       assert.equal(await p.innerText("#place"), "Main corridor");
       assert.match(await p.innerText("#doorHint"), /Open door/);
       await key("e");
@@ -190,6 +204,10 @@ async function main() {
       assert.match(await p.innerText("#scan"), /Case concealed/);
       await step(520);
       assert.ok((await crew()).completed >= 3);
+      assert.ok((await droid()).completed >= 2);
+      console.log(
+        "Astromech greeting, hatch scan and maintenance rounds passed",
+      );
       console.log(
         "Crew greeting, route clearance, cooldown and multiple tasks passed",
       );
