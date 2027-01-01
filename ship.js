@@ -6,7 +6,9 @@ import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.34",
+import { createMechanic } from "./mechanic.js";
+import greeting from "./greeting.json";
+var GAME_VERSION = "v2.35",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -11372,6 +11374,8 @@ function renderLoop(i) {
     n = +!!keys.d - !!keys.a,
     s = +!!keys.arrowleft - !!keys.arrowright,
     r = +!!keys.arrowup - !!keys.arrowdown;
+  if (mechanic.tick(e, !onGround && !boardMode && !mode && !sortie))
+    dirty = true;
   if (
     (mouseWalk && !canWalkWithMouse() && (mouseWalk = null),
     animateDoor(e),
@@ -11494,6 +11498,8 @@ window.combat = {
     sortie?.mission === "trench" ? (flightRun?.state() ?? null) : null,
   pursuit: () =>
     sortie?.mission === "pursuit" ? (flightRun?.state() ?? null) : null,
+  mechanic: () => mechanic.state(),
+  checkCrewRoutes: () => mechanic.checkRoutes(),
   end: (i, e) => Co(i, e),
   hurt: (i) => kh(i),
   leave: () => leaveMission(),
@@ -13184,3 +13190,14 @@ function animateDoor(dt) {
   ((t.hidden = !n),
     n && (t.textContent = doorOpen ? "E \xB7 Close door" : "E \xB7 Open door"));
 }
+effects.mechanicGreeting = greeting;
+const mechanic = createMechanic({
+  scene,
+  cam,
+  walk,
+  greet(gain, pitch, pan) {
+    if (muted) return;
+    _r();
+    sample("mechanicGreeting", gain, pitch, 0, pan);
+  },
+});

@@ -74,12 +74,34 @@ async function main() {
     await step();
     if (!process.env.BASELINE) {
       await preview("pad");
+      const crew = () => p.evaluate(() => combat.mechanic());
+      assert.equal((await crew()).calls, 0);
+      await p.evaluate(() => {
+        window.greetings = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          if (
+            this.buffer?.sampleRate === 24000 &&
+            Math.abs(this.buffer.duration - 1.18) < 0.001
+          )
+            window.greetings++;
+          return start.apply(this, args);
+        };
+      });
       await key("3");
+      assert.deepEqual(await p.evaluate(() => combat.checkCrewRoutes()), []);
+      assert.equal((await crew()).greeting, true);
+      assert.equal(await p.evaluate(() => window.greetings), 1);
       await key("r");
       assert.equal(await p.innerText("#rampBtn"), "Closing ramp…");
       await step(29);
       await key("r");
       await step(30);
+      assert.equal((await crew()).greeting, false);
+      assert.equal((await crew()).calls, 1);
+      await step(28);
+      assert.ok((await crew()).walking);
+      assert.notDeepEqual((await crew()).position, [4.48, 1.13]);
       // Approach the engine-room door from the Escape pod access map spot.
       const holdKey = async (key, frames) => {
         await p.keyboard.down(key);
@@ -125,6 +147,7 @@ async function main() {
       console.log(
         "Engine door, threshold safety and three two-way walking paths passed",
       );
+      assert.ok((await crew()).completed >= 1);
       await click("jobs");
       await preview("guide");
       await click("closeGuide");
@@ -166,6 +189,10 @@ async function main() {
       await step(11);
       assert.match(await p.innerText("#scan"), /Case concealed/);
       await step(520);
+      assert.ok((await crew()).completed >= 3);
+      console.log(
+        "Crew greeting, route clearance, cooldown and multiple tasks passed",
+      );
       assert.match(await p.innerText("#note"), /Inspection passed/);
       console.log("Inspection passed");
     }

@@ -1,5 +1,14 @@
 # Falcon Missions changelog
 
+## v2.35 — Roaming Wookiee mechanic
+
+Based on [v2.34](https://github.com/tomasgendron/falcon-missions/commit/001d59b22c907ceb6424203ccce6f5f46cddad3d).
+
+- A new mechanic starts beside the boarding ramp. He picks a different job after each stop and follows the corridors to ten work areas. He uses a wrench, operates control panels and reads a wrist scanner. His work animations leave player objectives and inventory alone.
+- Walk within 2.85 m on a clear path to get a wave and an original, directionally panned greeting. He resumes work afterward. For a repeat greeting, move more than 4.3 m away and let the 21-second cooldown elapse. The sound toggle applies. No new controls.
+- mechanic.js builds the articulated character, fur and route graph. greeting.json holds the mono 24 kHz PCM16 effect for the existing sample player. The mechanic yields to the player and adds no collision objects. Rounds pause outside or during missions.
+- npm run build and npm test passed. The browser tests check route clearance, audio playback, cooldown, movement and task progression alongside the existing ship and simulated two-mouse tests. combat.mechanic() reports his state and combat.checkCrewRoutes() checks route segments while aboard.
+
 ## v2.34 — Engine-room door beside Escape Pod Access
 
 Based on [v2.33](https://github.com/tomasgendron/falcon-missions/commit/e31c503fb8e2bb432f9228a54e6904b380480946).
