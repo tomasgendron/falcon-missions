@@ -4,12 +4,13 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { makeArena } from "./holograms.js";
 import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
+import { makePlanet } from "./planet.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
 import { createMechanic, createCrewRoutes } from "./mechanic.js";
 import { createAstromech } from "./astromech.js";
 import greeting from "./greeting.json";
-var GAME_VERSION = "v2.38",
+var GAME_VERSION = "v2.39",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -1637,28 +1638,8 @@ scene.add(
   ),
 );
 scene.background = new THREE.Color(66570);
-var planet = new THREE.Mesh(
-  new THREE.PlaneGeometry(100, 87),
-  new THREE.ShaderMaterial({
-    vertexShader:
-      "varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `varying vec2 p;
-float hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float noise(vec2 p){vec2 a=floor(p),b=fract(p);b=b*b*(3.-2.*b);return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.),b.x),b.y);}
-float fb(vec2 p){float v=0.,a=.5;for(int i=0;i<9;i++){v+=a*noise(p);p=mat2(1.6,1.3,-1.3,1.6)*p;a*=.52;}return v;}
-void main(){
-vec2 q=(p-vec2(-11.,-29.))/33.;float d=length(q);if(d>1.08)discard;
-float z=sqrt(max(0.,1.-d*d));vec2 uv=vec2(atan(q.x,q.y)*8.,z*5.);
-float s=clamp(.55-q.x+z*.36,0.,1.);
-float clouds=smoothstep(.44,.74,fb(uv*3.+2.*fb(uv*2.)));
-vec3 col=mix(vec3(.026,.18,.38),vec3(.86,.91,1.),clouds);
-col=mix(col,vec3(.15,.53,1.),exp(-6.*z))+vec3(.72,.94,1.)*exp(-25.*z);
-if(d>1.)col=vec3(.2,.56,1.)*exp(-80.*(d-1.))+vec3(.62,.87,1.)*exp(-400.*(d-1.));
-gl_FragColor=vec4(pow(col*s+vec3(.003,.009,.023),vec3(2.2)),1.);
-}`,
-  }),
-);
-planet.position.set(0, 1, -36);
+const spaceStars = scene.children.find((o) => o.isPoints);
+var planet = makePlanet(new Vec3(-11, -28, -36), 0.5, spaceStars);
 scene.add(planet);
 var $ = (i) => document.getElementById(i),
   menu = $("menu"),
@@ -3567,17 +3548,9 @@ function part(i, e, t, n, s, r, o, a, A, c = !1) {
   let f = new THREE.Mesh(e, Om.get(l));
   return (f.scale.set(r, o, a), f.position.set(t, n, s), i.add(f), f);
 }
-var vr = new THREE.Mesh(
-  new THREE.PlaneGeometry(340, 248),
-  planet.material.clone(),
-);
-vr.material.fragmentShader = vr.material.fragmentShader
-  .replace("vec2(-11.,-29.)", "vec2(-30.,-87.)")
-  .replace("/33.", "/58.")
-  .replace("vec3(2.2)", "vec3(1.25)");
-vr.position.set(0, 0, -126);
-vr.scale.setScalar(126 / 72);
-arena.add(vr);
+var vr = new THREE.Group();
+// Keep the center within the downward travel of either gun station.
+vr.add(makePlanet(new Vec3(-68, -24, -72), 0.43, zr));
 var Po = new THREE.Group(),
   space = new THREE.Group();
 arena.add(Po, space);
@@ -5441,7 +5414,7 @@ for (let i = 0; i < 4; i++)
     );
     if (
       ((l.rotation.x = half),
-      nv.push({ tile: s, token: c, crown: l }),
+      nv.push({ tile: s, token: c, crown: l, home: c.position.clone() }),
       jp.push([0, 1, 2, 3].map((f) => dw(i, e + f))),
       !i)
     )
@@ -5449,22 +5422,65 @@ for (let i = 0; i < 4; i++)
         jp.push([0, 1, 2, 3].map((h) => dw(h, e + h * f)));
   }
 var IC = makeArena(pr, nv, zs);
+let dropMode = false,
+  falling = null;
+// A spoke is one column. The innermost ring (0) is the entry, ring 3 the floor.
+function landingCell(cell) {
+  if (!dropMode) return zs[cell] ? -1 : cell;
+  for (let ring = 3; ring >= 0; ring--) {
+    const slot = dw(ring, cell % 12);
+    if (!zs[slot]) return slot;
+  }
+  return -1;
+}
+function placePiece(cell, side) {
+  const slot = landingCell(cell);
+  if (slot < 0 || fr || falling) return;
+  if (!dropMode) return QC(slot, side);
+  Wc = -1;
+  vA = 0;
+  falling = {
+    slot,
+    side,
+    start: warpMaterial.uniforms.flightTime.value,
+    duration: 0.22 + 0.085 * Math.floor(slot / 12),
+  };
+  iv();
+  animateDrop(falling.start);
+}
+function animateDrop(time) {
+  const { slot, side, start, duration } = falling;
+  const progress = THREE.MathUtils.clamp((time - start) / duration, 0, 1);
+  const { token, crown, home } = nv[slot];
+  const distance = 0.034 / Math.hypot(home.x, home.z);
+  const fraction = distance + (1 - distance) * progress * progress;
+  token.position.set(home.x * fraction, 0.008, home.z * fraction);
+  crown.position.copy(token.position);
+  crown.position.y = 0.012;
+  token.visible = crown.visible = true;
+  token.material.color.setHex(side === 1 ? 5435391 : 16741177);
+  if (progress === 1) {
+    falling = null;
+    QC(slot, side);
+  }
+}
 function iv() {
-  (nv.forEach(({ tile: i, token: e, crown: t }, n) => {
+  const preview = falling?.slot ?? Wc;
+  function tileColor(n) {
+    if (fr?.includes(n)) return 16446397;
+    if (zs[n]) return zs[n] === 1 ? 1201784 : 8729384;
+    if (dropMode && preview >= 0 && n % 12 === preview % 12) {
+      if (n !== preview) return 0x205273;
+      return falling?.side === 2 ? 0xc35628 : 0x179cc4;
+    }
+    if (Wc === n) return 4420229;
+    return (n + Math.floor(n / 12)) % 2 ? 2505029 : 1057069;
+  }
+  (nv.forEach(({ tile: i, token: e, crown: t, home }, n) => {
     let s = zs[n];
-    (i.material.color.setHex(
-      fr?.includes(n)
-        ? 16446397
-        : s === 1
-          ? 1201784
-          : s === 2
-            ? 8729384
-            : Wc === n
-              ? 4420229
-              : (n + Math.floor(n / 12)) % 2
-                ? 2505029
-                : 1057069,
-    ),
+    (i.material.color.setHex(tileColor(n)),
+      e.position.copy(home),
+      t.position.copy(home),
       (e.visible = !!s),
       (e.scale.y = 0.006),
       (e.position.y = 0.005),
@@ -5479,14 +5495,20 @@ function iv() {
           ? "You win"
           : "Computer wins"
         : "Draw"
-      : vA
-        ? "Computer thinking\u2026"
-        : "Your turn \xB7 Place a blue piece"),
+      : falling
+        ? falling.side === 1
+          ? "Your drop"
+          : "Computer's drop"
+        : vA
+          ? "Computer thinking\u2026"
+          : dropMode
+            ? "Your turn · Choose a spoke"
+            : "Your turn \xB7 Place a blue piece"),
     ($("play").textContent = us
       ? fr
         ? "Play again"
         : "Restart"
-      : "Play Orbit Four"));
+      : "Orbit Four"));
 }
 function QC(i, e) {
   zs[i] ||
@@ -5503,7 +5525,7 @@ function i2() {
   let i = -1,
     e = -1;
   for (let t = 0; t < 48; t++) {
-    if (zs[t]) continue;
+    if (landingCell(t) !== t) continue;
     let n = Math.random() * 4;
     for (let s of jp) {
       if (!s.includes(t)) continue;
@@ -5513,9 +5535,15 @@ function i2() {
     }
     n > e && ((e = n), (i = t));
   }
-  i >= 0 && QC(i, 2);
+  i >= 0 && placePiece(i, 2);
 }
-function sv(i) {
+function sv(i, drop = false) {
+  dropMode = i && drop;
+  falling = null;
+  $("playDrop").hidden = i;
+  $("tableRule").textContent = dropMode
+    ? "Classic drop · Center to rim · Connect four"
+    : "Connect four along a ring, spoke or diagonal";
   ((us = pr.visible = i),
     ($("rules").hidden = !i),
     ($("leaveGame").hidden = !i),
@@ -5529,7 +5557,8 @@ function sv(i) {
     i && (zs.fill(0), (fr = null), (vA = 0)),
     iv());
 }
-$("play").onclick = () => sv(!0);
+$("play").onclick = () => sv(true, dropMode);
+$("playDrop").onclick = () => sv(true, true);
 $("leaveGame").onclick = () => sv(!1);
 var Xm = new THREE.Raycaster(),
   oi = null,
@@ -5551,17 +5580,21 @@ function RC(i) {
       ).length)
   )
     return -2;
-  if (!us || fr || vA) return -1;
+  if (!us || fr || vA || falling) return -1;
   let e = Xm.ray.intersectPlane(
     new THREE.Plane(new Vec3(0, 1, 0), -pr.position.y),
     new Vec3(),
   );
   if (!e) return -1;
   e.sub(pr.position);
-  let t = Math.floor((Math.hypot(e.x, e.z) - 0.066) / 0.081);
+  const radius = Math.hypot(e.x, e.z);
+  let t =
+    dropMode && radius > 0.012 && radius < 0.066
+      ? 0
+      : Math.floor((radius - 0.066) / 0.081);
   if (t < 0 || t > 3) return -1;
   let n = dw(t, Math.floor((Math.atan2(-e.z, e.x) * 12) / tau));
-  return zs[n] ? -1 : n;
+  return landingCell(n);
 }
 function tableClick(i) {
   if (i.button !== 0 || !standing?.table) return !1;
@@ -5574,7 +5607,7 @@ function tableClick(i) {
           sounded: !1,
         }),
         (drag = null))
-      : e >= 0 && QC(e, 1),
+      : e >= 0 && placePiece(e, 1),
     e !== -1 || us || !!oi
   );
 }
@@ -5613,6 +5646,7 @@ function r2(i) {
   );
 }
 function o2() {
+  falling = null;
   ((oi = null),
     (us = pr.visible = !1),
     (vA = 0),
@@ -5680,6 +5714,7 @@ function useCoffee() {
 $("coffeeBtn").onclick = useCoffee;
 function A2() {
   let i = warpMaterial.uniforms.flightTime.value;
+  if (us && falling) animateDrop(i);
   (us && IC.animate(i), (!jump || exiting) && (coffee = "empty"));
   let e = smooth((i - bC) / 1.45);
   coffee === "brewing" && e === 1 && (coffee = "carrying");
@@ -5716,7 +5751,10 @@ function A2() {
       (ra.scale.x = ra.scale.z = 0.059 + c * 0.007),
       (ra.visible = c > 0),
       standing?.table &&
-        (($("play").disabled = $("leaveGame").disabled = !!oi),
+        (($("play").disabled =
+          $("playDrop").disabled =
+          $("leaveGame").disabled =
+            !!oi),
         ($("sipHint").textContent = oi
           ? "Sipping\u2026"
           : aa === 5
@@ -5751,7 +5789,6 @@ $("sit").onclick = pilotSeat;
 $("jump").onclick = engage;
 // Exploration, ascent and crew activities.
 const port = makePort(scene);
-const spaceStars = scene.children.find((o) => o.isPoints);
 let flight = null,
   shieldKit = false,
   tuned = false,
@@ -9733,12 +9770,11 @@ function updatePilotCamera() {
       gi.quaternion.copy(sortie.quat),
       (Vr.visible = !1));
   }
-  (gi.updateProjectionMatrix(),
-    zr.position.copy(gi.position),
-    vr.position.set(gi.position.x, gi.position.y, gi.position.z - 126));
+  gi.updateProjectionMatrix();
+  zr.position.copy(gi.position);
 }
 function i0() {
-  (zr.position.set(0, 0, 0), vr.position.set(0, 0, -126));
+  zr.position.set(0, 0, 0);
 }
 function vI(i) {
   if (sortie.mission !== "asteroids") return;
@@ -11479,6 +11515,12 @@ window.combat.dbg = () => ({
   rampPivot: rampPivot,
 });
 window.combat.dbgAim = null;
+window.combat.orbitFour = () => ({
+  mode: !us ? null : dropMode ? "drop" : "free",
+  cells: Array.from(zs),
+  dropping: falling?.slot ?? null,
+  winningLine: fr?.slice() ?? null,
+});
 window.combat.radar = () => gM;
 window.combat.goStation = (i) => go(i);
 Object.assign(window.combat.dbg(), {});

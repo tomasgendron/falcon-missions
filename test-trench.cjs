@@ -438,6 +438,27 @@ const { pathToFileURL } = require("node:url");
     assert.equal((await chase()).breaks, 1);
     assert.deepEqual((await chase()).ties, []);
     assert.equal((await state()).helm.throttle, 10);
+    // Fire across the flight path at full throttle. Both barrels should
+    // share the lower gunner's sight even as the ship passes beneath them.
+    await key("Space");
+    if ((await chase()).facing[1] !== "aft") await key("Space");
+    await packet("lower", { dx: 300, dy: -42 });
+    await step(6);
+    await packet("lower", { buttons: 1 });
+    await p.evaluate(() => combat.step(0.025));
+    const offAxis = (await chase()).volleys[0];
+    const { yaw, pitch } = (await dual()).p2.spin;
+    assert.ok(Math.abs(yaw) > 0.3);
+    assert.equal(offAxis.station, 1);
+    assert.ok(Math.abs(offAxis.drift[2] + 105) < 0.01);
+    const expected = [
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch),
+    ];
+    for (const axis of [...offAxis.axes, offAxis.velocity.map((x) => x / 570)])
+      axis.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) < 1e-6));
+    await packet("lower", { up: 1 });
     const evade = async () =>
       p.evaluate(() => {
         const key = (key, on) =>
@@ -533,6 +554,12 @@ const { pathToFileURL } = require("node:url");
         assert.equal(pair.beams.length, 2);
         assert.notDeepEqual(...pair.beams);
         assert.ok(Math.abs(pair.origins[0][0] - pair.origins[1][0]) > 0.3);
+        // Even past the old 150 m convergence point, the beams stay parallel.
+        for (let j = 0; j < 3; j++) {
+          const separation = pair.beams[1][j] - pair.beams[0][j];
+          const barrels = pair.origins[1][j] - pair.origins[0][j];
+          assert.ok(Math.abs(separation - barrels) < 1e-6);
+        }
       }
       assert.ok(
         second.volleys[0].origins[0][1] > second.volleys[1].origins[0][1],

@@ -357,6 +357,8 @@ export function createPursuit({
   const fighters = [],
     bolts = [],
     blasts = [];
+  const shipVelocity = new V();
+  const boltSpeed = 570;
   const beamGeo = keep(
     new T.CylinderGeometry(0.126, 0.126, 1, 7).rotateX(Math.PI / 2),
   );
@@ -532,7 +534,7 @@ export function createPursuit({
       life: 1.8,
     });
   }
-  function volley(v, origin, target) {
+  function volley(v, origin, ray, lock) {
     v.row = v.shots % 2 ? -1 : 1;
     v.firedAt = m.t;
     v.shots++;
@@ -552,15 +554,22 @@ export function createPursuit({
         .applyQuaternion(v.cam.quaternion)
         .add(origin);
     });
-    const p = starts[0].clone().lerp(starts[1], 0.5);
-    if (v.pilot && !v.exterior) p.copy(origin);
-    const paths = starts.map((start) => target.clone().sub(start).normalize());
+    // Space turrets fire parallel trails along the sight, not at a common
+    // point where the two beams would cross and then diverge. Inherit only
+    // launch-time motion so banking or turning later cannot steer a shot.
+    const direction = ray.direction.clone();
+    const midpoint = starts[0].clone().lerp(starts[1], 0.5);
+    const p = ray.closestPointToPoint(midpoint, new V());
+    const aim =
+      assist && lock ? lock.g.position.clone().sub(p).normalize() : direction;
     bolts.push({
       p,
-      v: target.clone().sub(p).normalize().multiplyScalar(570),
+      v: aim.clone().multiplyScalar(boltSpeed),
       meshes: starts.map(() => beam(lasers[+lower])),
       starts,
-      paths,
+      direction,
+      drift: shipVelocity.clone(),
+      offset: new V(),
       width: v.pilot ? 0.68 : 0.25,
       station: v.i,
       row: v.row,
@@ -570,16 +579,18 @@ export function createPursuit({
     });
   }
   function tracePair(b, dt) {
-    b.travel += dt * 570;
+    b.travel += dt * boltSpeed;
     const tail = Math.max(0, b.travel - 18);
     const tip = b.travel + 0.71;
     for (let i = 0; i < 2; i++) {
       const g = b.meshes[i],
         start = b.starts[i],
-        dir = b.paths[i];
-      const head = start.clone().addScaledVector(dir, tip);
-      g.position.copy(start).addScaledVector(dir, (tail + tip) * 0.5);
-      g.lookAt(head);
+        dir = b.direction;
+      g.position
+        .copy(start)
+        .add(b.offset)
+        .addScaledVector(dir, (tail + tip) * 0.5);
+      g.lookAt(g.position.clone().add(dir));
       g.scale.set(b.width, b.width, tip - tail);
     }
   }
@@ -651,8 +662,16 @@ export function createPursuit({
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i],
         p = b.p;
-      if (!b.enemy) tracePair(b, dt);
-      const path = new T.Line3(p.clone(), p.addScaledVector(b.v, dt));
+      const from = p.clone();
+      if (!b.enemy) {
+        // The camera already moved on the tick that created this shot.
+        if (b.travel > 0) {
+          b.offset.addScaledVector(b.drift, dt);
+          p.addScaledVector(b.drift, dt);
+        }
+        tracePair(b, dt);
+      }
+      const path = new T.Line3(from, p.addScaledVector(b.v, dt));
       const touches = (q, r) =>
         path.closestPointToPoint(q, true, new V()).distanceTo(q) < r;
       let spent = (b.life -= dt) < 0 || p.y < 0;
@@ -755,7 +774,11 @@ export function createPursuit({
       if (!f.hp || f.leaving || concealed) continue;
       const p = f.g.position,
         d = ray.distanceToPoint(p);
-      if (d < best && d < 3.8 + (assist ? 0.048 * pos.distanceTo(p) : 0)) {
+      if (
+        d < best &&
+        d < 3.8 + (assist ? 0.048 * pos.distanceTo(p) : 0) &&
+        p.clone().sub(ray.origin).dot(ray.direction) > 6
+      ) {
         best = d;
         lock = f;
       }
@@ -763,12 +786,7 @@ export function createPursuit({
     v.locked = !!lock;
     s.fireCool = Math.max(0, s.fireCool - dt);
     if (dt > 0 && m.t > 1 && (s.trigger || s.tapped) && !s.fireCool) {
-      const target = lock ? lock.g.position.clone() : ray.at(150, new V());
-      if (lock && assist)
-        target.z -=
-          (velocity * pos.distanceTo(target)) /
-          (570 + (v.back ? velocity : -velocity));
-      volley(v, origin, target);
+      volley(v, origin, ray, lock);
       s.fireCool = stationsArt.interval;
       m.shots++;
       sound.gun();
@@ -782,6 +800,7 @@ export function createPursuit({
     m.sinceHit += dt;
     noticeTime -= dt;
     shake = Math.max(0, shake - dt);
+    shipVelocity.copy(pos);
     const lift = smoothstep(m.t, 0, 4.8);
     const power = smoothstep(m.t, 2.4, 6.5);
     velocity = cruise * helm.throttle * 0.1 * power;
@@ -807,6 +826,7 @@ export function createPursuit({
       pos.y = clamp(pos.y + vertical * dt, 48, 330);
     }
     pos.z = -travel;
+    shipVelocity.subVectors(pos, shipVelocity).divideScalar(dt);
     shadow.position.set(pos.x - 0.5 * pos.y, 0.35, pos.z + pos.y);
     shadow.visible = pos.y < 70;
     shadow.material.opacity = 0.55 * (1 - smoothstep(pos.y, 3, 70));
@@ -1138,6 +1158,9 @@ export function createPursuit({
           row: b.row,
           origins: b.starts.map((p) => p.toArray()),
           beams: b.meshes.map((g) => g.position.toArray()),
+          axes: b.meshes.map((g) => g.getWorldDirection(new V()).toArray()),
+          velocity: b.v.toArray(),
+          drift: b.drift.toArray(),
         })),
       bursts: blasts.map((b) => ({
         age: b.bursts[0].age,

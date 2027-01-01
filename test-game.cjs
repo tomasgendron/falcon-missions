@@ -73,6 +73,55 @@ async function main() {
     const heading = () => p.locator("#heading").getAttribute("transform");
     await step();
     if (!process.env.BASELINE) {
+      // Read the rendered silhouette, including the dark side, on both wide
+      // and split viewports. A flat edge or stretched ellipse fails the ring.
+      const globeChecks = await p.evaluate(() => {
+        const { T, scene, space } = combat.dbg();
+        const renderer = new T.WebGLRenderer({ alpha: true });
+        const checks = [];
+        for (const sky of [scene, space]) {
+          const globe = sky.getObjectByName("Orbital planet").clone();
+          globe.visible = true;
+          for (const [w, yaw] of [
+            [320, 0.27],
+            [160, 0],
+          ]) {
+            const h = 176;
+            renderer.setSize(w, h);
+            const camera = new T.PerspectiveCamera(68, w / h, 0.05, 420);
+            camera.lookAt(globe.position);
+            camera.rotateY(yaw);
+            renderer.render(globe, camera);
+            const gl = renderer.getContext();
+            const data = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            const center = globe.position.clone().project(camera);
+            const radius =
+              (globe.material.uniforms.radius.value *
+                h *
+                camera.projectionMatrix.elements[5]) /
+              2;
+            for (let a = 0; a < 2 * Math.PI; a += Math.PI / 24) {
+              const alpha = (fraction) => {
+                const x = Math.floor(
+                  ((1 + center.x) * w) / 2 + Math.cos(a) * radius * fraction,
+                );
+                const y = Math.floor(
+                  ((1 + center.y) * h) / 2 + Math.sin(a) * radius * fraction,
+                );
+                return data[4 * (y * w + x) + 3];
+              };
+              checks.push(alpha(0.96) > 245 && alpha(1.05) < 35);
+            }
+          }
+        }
+        renderer.dispose();
+        return checks;
+      });
+      assert.ok(
+        globeChecks.every(Boolean),
+        "Round, uncut planet in both skies",
+      );
       await preview("pad");
       const crew = () => p.evaluate(() => combat.mechanic());
       const droid = () => p.evaluate(() => combat.astromech());
@@ -379,6 +428,51 @@ async function main() {
     assert.notEqual(await heading(), pos);
     await visit("Galley");
     assert.ok(await p.isVisible("#coffeeBtn"));
+    await click("coffeeBtn");
+    await step(26);
+    await key("5");
+    await click("coffeeBtn");
+    await click("playDrop");
+    const table = () => p.evaluate(() => combat.orbitFour());
+    const drop = () => p.mouse.click(526, 302);
+    await drop();
+    await step(2);
+    const slot = (await table()).dropping;
+    assert.ok(slot >= 36);
+    await p.mouse.click(440, 300);
+    assert.equal((await table()).dropping, slot);
+    await step(20);
+    assert.equal((await table()).cells[slot], 1);
+    // Keep selecting the same spoke until the computer blocks it or it fills.
+    for (let turn = 0; turn < 3; turn++) {
+      const { cells } = await table();
+      for (let i = 0; i < 36; i++) {
+        if (cells[i]) assert.ok(cells[i + 12], "No floating pieces");
+      }
+      if (cells[slot % 12]) break;
+      await drop();
+      await step(23);
+    }
+    const filled = await table();
+    assert.ok(filled.cells[slot % 12]);
+    await drop();
+    await step(2);
+    assert.deepEqual(await table(), filled);
+    await preview("classic-drop");
+    await click("play");
+    assert.equal((await table()).mode, "drop");
+    assert.ok((await table()).cells.every((x) => !x));
+    await drop();
+    await click("leaveGame");
+    await click("play");
+    await drop();
+    assert.equal((await table()).mode, "free");
+    assert.equal((await table()).cells[slot % 12], 1);
+    await click("leaveGame");
+    await click("coffeeBtn");
+    console.log(
+      "Orbit Four free placement, center-out drops and full spokes passed",
+    );
     await key("1");
     await key("e");
     await click("jump");

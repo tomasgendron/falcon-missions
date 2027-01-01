@@ -1,5 +1,15 @@
 # Falcon Missions changelog
 
+## v2.39 — Classic drop, Cloudbreak sights and orbital views
+
+Based on [v2.38](https://github.com/tomasgendron/falcon-missions/commit/0274a2c06c31fbbb82dc78981bb570beb545dd01).
+
+- At the Dejarik table, Orbit Four keeps free placement. Choose Classic drop to use gravity on the same circular board. Select a spoke to send a marker from the center to the outermost free ring. The computer follows the same rule. Full spokes reject moves. Restart keeps the mode and End game returns to mode selection. The existing winning lines and hologram duel still apply.
+- In ship.js, landingCell handles both mouse selection and computer move legality. animateDrop advances a single marker until it lands, then QC scores the move. combat.orbitFour() reports the board, current mode, pending slot and winning line.
+- Cloudbreak now launches parallel beam pairs along the firing sight with the Falcon's velocity at launch. Straight shots use the sight ray for swept hits. Only Aim-Assist can offset a hit toward a nearby target. The firing interval, alternating rows, sounds and independent station inputs are unchanged.
+- planet.js replaces the clipped sky panels with a sphere and a shared 3D cloud texture. The circular projection preserves the limb in wide and narrow views. The globe sits within turret pitch range, hides background stars and leaves foreground targets visible.
+- No new keys or mouse bindings. Browser checks cover the planet outline, two-mouse off-axis aim and beam spacing, both table modes and the existing missions.
+
 ## v2.38 — Original boarding-ramp air release
 
 Based on [v2.37](https://github.com/tomasgendron/falcon-missions/commit/f6dbdb71564a6894e7c49fd5c6d59b1310515a21).
