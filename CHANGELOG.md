@@ -1,5 +1,14 @@
 # Falcon Missions changelog
 
+## v2.40 — Crew quarters and emergency repairs
+
+Based on [v2.39](https://github.com/tomasgendron/falcon-missions/commit/4e594885c70cb15974da90042f9f2eb7c2052333).
+
+- The crew quarters door starts open. Press E on either side to slide it shut or reopen it. Both this door and the engine room door use makeSlidingDoor with independent travel, collision and threshold protection.
+- Press E near the bunk during quiet exploration. The new crew member clears the satchel and datapad, climbs into bed and pulls up the covers. quarters.js handles the articulated character, bedding, props and camera. Esc skips to the wake-up alert.
+- A hyperdrive fault triggers the alarm. Use deck plan 39 or the Hyperdrive activity, press E to start, then press E in the green zone three times. A miss or leaving the panel preserves completed steps. The fault prevents a new jump until fixed. A jump already underway can continue or be disengaged normally.
+- Browser checks exercise two-way door travel, collision and threshold safety, the nap and alarm, return to first person, a missed input and all three repair steps. combat.quarters() exposes the door and repair state for tests. No changes to mission controls or the mouse bridge.
+
 ## v2.39 — Classic drop, Cloudbreak sights and orbital views
 
 Based on [v2.38](https://github.com/tomasgendron/falcon-missions/commit/0274a2c06c31fbbb82dc78981bb570beb545dd01).

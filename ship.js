@@ -5,12 +5,13 @@ import { makeArena } from "./holograms.js";
 import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import { makePlanet } from "./planet.js";
+import { createQuarters } from "./quarters.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
 import { createMechanic, createCrewRoutes } from "./mechanic.js";
 import { createAstromech } from "./astromech.js";
 import greeting from "./greeting.json";
-var GAME_VERSION = "v2.39",
+var GAME_VERSION = "v2.40",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -909,71 +910,8 @@ da([297, 714], [346, 770], [397, 731], [359, 671]);
 groupAt(-8.433, 0, 2.996, 0, 0.223, 0, () => {
   (roundPart(0, 0.39, 0, 2.133, 0.568, 1.29, iron),
     roundPart(0, 0.754, 0, 2.181, 0.216, 1.361, xn, Kt),
-    roundPart(-0.761, 0.941, 0, 0.46, 0.197, 1.175, steel, Kt),
-    roundPart(0.45, 0.89, 0, 1.264, 0.12, 1.263, 4413010, Kt));
-  let i = new THREE.PlaneGeometry(1.33, 1.3, 64, 58),
-    e = i.attributes.position;
-  for (let t = 0; t < e.count; t++) {
-    let n = e.getX(t),
-      s = e.getY(t);
-    e.setXYZ(
-      t,
-      n + 0.012 * Math.sin(s * 17 + n * 3),
-      s,
-      0.016 * Math.sin(21 * n + 4 * Math.sin(5 * s)) +
-        0.009 * Math.cos(34 * s + 7 * n) +
-        0.052 * Math.exp(-120 * (n + 0.52) ** 2),
-    );
-  }
-  (i.computeVertexNormals(),
-    addInstance(i, 0.407, 0.982, 0, 1, 1, 1, 6518646, Kt, -half));
-  for (let t = 0; t < 9; t++)
-    roundPart(
-      -0.139,
-      0.963,
-      0.142 * (t - 4),
-      0.19,
-      0.125,
-      0.166,
-      5465185,
-      Kt,
-      0,
-      0.07 * Math.sin(t),
-      0.065 * Math.cos(t),
-    );
-  (groupAt(0.67, 1.013, -0.19, 0, -0.21, 0, () => {
-    (roundPart(0, 0.128, 0, 0.51, 0.259, 0.344, 7157537, Kt),
-      roundPart(0, 0.222, 0.093, 0.486, 0.083, 0.196, Sh, Kt));
-    for (let t of [-1, 1])
-      (boxPart(0.153 * t, 0.127, 0.18, 0.05, 0.24, 0.027, black),
-        boxPart(0.153 * t, 0.13, 0.197, 0.069, 0.061, 0.013, steel),
-        boxPart(0.153 * t, 0.13, 0.207, 0.044, 0.03, 0.01, black),
-        boxPart(0.153 * t, 0.258, 0, 0.049, 0.021, 0.343, black));
-    xw(
-      [
-        [-0.13, 0.26, 0],
-        [-0.076, 0.339, 0],
-        [0.076, 0.339, 0],
-        [0.13, 0.26, 0],
-      ],
-      0.019,
-    );
-  }),
-    groupAt(0.22, 1.023, 0.31, 0, 0.39, 0, () => {
-      (roundPart(0, 0, 0, 0.255, 0.032, 0.35, iron),
-        boxPart(0, 0.019, 0, 0.205, 0.008, 0.27, 1260366, dn));
-      for (let t = 0; t < 8; t++)
-        boxPart(
-          -0.016,
-          0.024,
-          -0.102 + t * 0.026,
-          t % 3 ? 0.135 : 0.085,
-          0.002,
-          0.007,
-          t ? Dn : amber,
-          dn,
-        );
-    }),
+    roundPart(-0.761, 0.941, 0, 0.46, 0.197, 1.175, steel, Kt));
+  (boxPart(0, 1.525, -0.495, 2.12, 0.059, 0.314, iron),
     boxPart(0, 1.525, -0.495, 2.12, 0.059, 0.314, iron),
     boxPart(0, 1.554, -0.343, 2.14, 0.052, 0.02, steel));
   for (let t of [-1, 1])
@@ -1771,6 +1709,11 @@ function walkMouse(i) {
     (dirty = !0));
 }
 onkeydown = (i) => {
+  if (nap) {
+    i.preventDefault();
+    if (i.key === "Escape" && !i.repeat) wakeUp();
+    return;
+  }
   if ($("guide").open) return;
   if (flight) {
     if (i.key === "Escape") enterOrbit();
@@ -2255,7 +2198,8 @@ function finishFrame() {
     ),
     A2(),
     G1(scene, cam, Vp),
-    coffee === "carrying" &&
+    !nap &&
+      coffee === "carrying" &&
       ri.visible &&
       ((renderer.autoClear = !1),
       renderer.clearDepth(),
@@ -3939,6 +3883,7 @@ function advanceBattle(i) {
   }
   if (
     (!initialized &&
+      !driveFault &&
       !mode &&
       !onGround &&
       deckAt(cam.position.x, cam.position.z) === 0 &&
@@ -5215,6 +5160,10 @@ function pilotSeat() {
 }
 function engage() {
   if (flight) return;
+  if (driveFault && !jump) {
+    notifyCrew("Repair the hyperdrive first · Deck plan 39");
+    return;
+  }
   if (!(!standing || standing.table || exiting)) {
     if (jump) {
       ((exiting = !0),
@@ -5958,8 +5907,80 @@ for (let j = -2; j <= 2; j++)
     j === 0 ? red : amber,
     true,
   );
+const quarters = createQuarters(scene, Kt);
+const repairSteps = ["Reset breaker", "Align coils", "Restart drive"];
+let nap = null,
+  driveFault = false,
+  repairStep = 0,
+  alarmDelay = 0;
+function startNap() {
+  _r();
+  keys = {};
+  mouseWalk = drag = null;
+  menu.hidden = true;
+  nap = { time: 0, position: cam.position.clone() };
+  quarters.idle();
+  $("napScene").hidden = false;
+  document.body.classList.add("napping");
+}
+function tripDrive() {
+  if (driveFault) return;
+  driveFault = true;
+  repairStep = 0;
+  alarmDelay = 0;
+  updateDriveAlert(0);
+}
+function updateDriveAlert(dt) {
+  const badge = $("driveAlert");
+  badge.hidden =
+    !driveFault ||
+    !!mode ||
+    !!boardMode ||
+    !!sortie ||
+    !!flight ||
+    onGround ||
+    !$("chart").hidden;
+  if (badge.hidden) return;
+  const msg = nap
+    ? "ALERT · Hyperdrive overload"
+    : "Hyperdrive offline · " +
+      (job === "Repair hyperdrive"
+        ? repairSteps[repairStep] + " · " + (repairStep + 1) + "/3"
+        : "Deck plan 39 · " + repairStep + "/3");
+  if (badge.textContent !== msg) badge.textContent = msg;
+  if ((alarmDelay -= dt) <= 0 && job !== "Repair hyperdrive") {
+    alarmDelay = nap ? 1.4 : 6;
+    tone(482, 845, 0.062, 0.27, "triangle");
+    tone(845, 482, 0.056, 0.32, "triangle", 0.28);
+  }
+}
+function wakeUp() {
+  if (!nap) return;
+  tripDrive();
+  quarters.idle(true);
+  cam.position.copy(nap.position);
+  nap = null;
+  $("napScene").hidden = true;
+  document.body.classList.remove("napping");
+  keys = {};
+  drag = mouseWalk = null;
+  dirty = true;
+}
+$("wake").onclick = wakeUp;
+function napFrame(dt) {
+  nap.time += dt;
+  if (nap.time >= 10.72) tripDrive();
+  if (nap.time >= 14.15) {
+    wakeUp();
+    return;
+  }
+  const shade = quarters.frame(nap.time, cam);
+  $("napScene").style.setProperty("--dim", String(Math.max(0, shade * 0.37)));
+  finishFrame();
+}
 function taskAt() {
   if (
+    nap ||
     onGround ||
     mode ||
     standing ||
@@ -5971,6 +5992,17 @@ function taskAt() {
     return "";
   const near = (x, z, r) =>
     Math.hypot(cam.position.x - x, cam.position.z - z) < r;
+  if (driveFault && near(-0.823, 7.718, 1.19)) return "Repair hyperdrive";
+  if (
+    !driveFault &&
+    !(initialized && !outcome && !jump) &&
+    !scanTime &&
+    !exiting &&
+    !crewDoor.near() &&
+    near(-8.433, 2.996, 2.43) &&
+    locate(cam.position.x, cam.position.z) === "Crew quarters"
+  )
+    return "Take a nap";
   if (cargo === 0 && near(6.067, 4.081, 1.38)) return "Pick up contraband";
   if (near(2.66, -3.85, 1.74)) {
     if (lid > 0 && lid < 1) return "";
@@ -5987,7 +6019,23 @@ let lidGoal = 0;
 function operateTask() {
   const act = taskAt();
   if (!act) return false;
-  if (act.includes("panel")) {
+  if (act === "Take a nap") startNap();
+  else if (act === "Repair hyperdrive") {
+    if (!job) {
+      job = act;
+      taskTime = -0.49;
+    } else if (Math.abs(Math.sin(taskTime * 3.2)) < 0.28) {
+      repairStep++;
+      tone(520, 840, 0.06, 0.16, "sine");
+      taskTime = -0.49;
+      if (repairStep === 3) {
+        job = "";
+        driveFault = false;
+        notifyCrew("Hyperdrive online · All systems nominal");
+        tone(80, 310, 0.08, 0.76, "triangle");
+      }
+    } else notifyCrew("Missed · Try again in the green zone");
+  } else if (act.includes("panel")) {
     lidGoal = 1 - lidGoal;
     if (lidGoal) {
       if (Math.hypot(cam.position.x - 2.66, cam.position.z + 3.85) < 0.98)
@@ -6024,6 +6072,7 @@ $("seal").onclick = () => {
   dirty = true;
 };
 function updateTasks(dt) {
+  updateDriveAlert(dt);
   tickScan(dt);
   if (noticeTime > 0) noticeTime -= dt;
   if (cargo === 1 && noticeTime <= 0)
@@ -11313,6 +11362,10 @@ function renderLoop(i) {
   updateRamp(e);
   pilotAudio();
   updateTasks(e);
+  if (nap) {
+    napFrame(e);
+    return;
+  }
   if (flight) {
     flyFrame(e);
     return;
@@ -11515,6 +11568,13 @@ window.combat.dbg = () => ({
   rampPivot: rampPivot,
 });
 window.combat.dbgAim = null;
+window.combat.quarters = () => ({
+  door: crewDoor.travel,
+  sleeping: !!nap,
+  alert: driveFault,
+  repairs: repairStep,
+  position: cam.position.toArray(),
+});
 window.combat.orbitFour = () => ({
   mode: !us ? null : dropMode ? "drop" : "free",
   cells: Array.from(zs),
@@ -13029,140 +13089,181 @@ function displayVersion() {
   e && (e.textContent = GAME_VERSION);
 }
 displayVersion();
-const engineFrame = new THREE.Group(),
-  doorLeaves = [],
-  doorLights = [],
-  doorRadius = engineWidth / 2,
-  engineThreshold = [engineInner, engineOuter],
-  doorClearance = 0.31;
-let doorOpen = false,
-  doorTravel = 0;
-engineFrame.position.set(engineCenter[0], 0, engineCenter[1]);
-engineFrame.rotation.y = -engineAngle * ys;
-scene.add(engineFrame);
-function xA(i, e, t, n, s, r, o, a, A = 0) {
-  let c = new THREE.MeshStandardMaterial({
-      color: a,
-      roughness: 0.72,
-      metalness: 0.28,
-      emissive: A,
-      emissiveIntensity: A ? 1.4 : 0,
-    }),
-    l = new THREE.Mesh(new THREE.BoxGeometry(s, r, o), c);
-  return (l.position.set(e, t, n), i.add(l), l);
-}
-// The two leaves retract into the jambs. Draw just the exposed portion
-// so the open door never protrudes into the escape-pod passage.
-for (const side of [-1, 1]) {
-  const jamb = side * (doorRadius + 0.085);
-  xA(engineFrame, jamb, 1.22, 0, 0.17, 2.44, 0.26, 0x4a4844);
-  xA(engineFrame, jamb, 1.22, 0, 0.09, 2.42, 0.29, 0x756d61);
-  for (const y of [0.42, 1.52])
-    xA(engineFrame, jamb, y, 0, 0.045, 0.28, 0.3, 0xb7eaff, 0x91dcff);
-  doorLights.push(
-    xA(
-      engineFrame,
-      0,
-      2.36,
-      side * 0.14,
-      0.2,
-      0.055,
-      0.025,
-      0xffb347,
-      0xffb347,
-    ),
-  );
-  const leaf = new THREE.Group();
-  engineFrame.add(leaf);
-  xA(leaf, (side * doorRadius) / 2, 1.14, 0, doorRadius, 2.28, 0.12, 0x685f55);
-  for (const face of [-1, 1]) {
-    for (const y of [0.67, 1.68])
+const doorClearance = 0.31;
+function makeSlidingDoor(center, angle, width, threshold, crew = false) {
+  const frame = new THREE.Group(),
+    doorLeaves = [],
+    doorLights = [],
+    doorRadius = width / 2;
+  frame.position.set(center[0], 0, center[1]);
+  frame.rotation.y = -angle;
+  scene.add(frame);
+  function xA(i, e, t, n, s, r, o, a, A = 0) {
+    let c = new THREE.MeshStandardMaterial({
+        color: a,
+        roughness: 0.72,
+        metalness: 0.28,
+        emissive: A,
+        emissiveIntensity: A ? 1.4 : 0,
+      }),
+      l = new THREE.Mesh(new THREE.BoxGeometry(s, r, o), c);
+    return (l.position.set(e, t, n), i.add(l), l);
+  }
+  // The two leaves retract into the jambs. Draw just the exposed portion
+  // so the open door never protrudes into the escape-pod passage.
+  for (const side of [-1, 1]) {
+    const jamb = side * (doorRadius + 0.085);
+    if (!crew) {
+      xA(frame, jamb, 1.22, 0, 0.17, 2.44, 0.26, 0x4a4844);
+      xA(frame, jamb, 1.22, 0, 0.09, 2.42, 0.29, 0x756d61);
+      for (const y of [0.42, 1.52])
+        xA(frame, jamb, y, 0, 0.045, 0.28, 0.3, 0xb7eaff, 0x91dcff);
+    }
+    doorLights.push(
       xA(
-        leaf,
-        (side * doorRadius) / 2,
-        y,
-        face * 0.073,
-        doorRadius - 0.15,
-        0.95,
-        0.034,
-        0x9a968e,
-      );
-    xA(leaf, side * 0.032, 1.14, face * 0.077, 0.054, 2.28, 0.045, 0x343331);
+        frame,
+        0,
+        crew ? 2.105 : 2.36,
+        side * 0.14,
+        0.2,
+        0.055,
+        0.025,
+        0xffb347,
+        0xffb347,
+      ),
+    );
+    const leaf = new THREE.Group();
+    frame.add(leaf);
+    if (crew) leaf.scale.y = 2.16 / 2.28;
     xA(
       leaf,
       (side * doorRadius) / 2,
+      1.14,
+      0,
+      doorRadius,
+      2.28,
       0.12,
-      face * 0.075,
-      doorRadius - 0.12,
-      0.08,
-      0.04,
-      0x3c3a38,
+      0x685f55,
     );
+    for (const face of [-1, 1]) {
+      for (const y of [0.67, 1.68])
+        xA(
+          leaf,
+          (side * doorRadius) / 2,
+          y,
+          face * 0.073,
+          doorRadius - 0.15,
+          0.95,
+          0.034,
+          0x9a968e,
+        );
+      xA(leaf, side * 0.032, 1.14, face * 0.077, 0.054, 2.28, 0.045, 0x343331);
+      xA(
+        leaf,
+        (side * doorRadius) / 2,
+        0.12,
+        face * 0.075,
+        doorRadius - 0.12,
+        0.08,
+        0.04,
+        0x3c3a38,
+      );
+    }
+    doorLeaves.push({ leaf, side });
   }
-  doorLeaves.push({ leaf, side });
+  if (!crew) xA(frame, 0, 2.51, 0, 2.61, 0.46, 0.26, 0x4e4848);
+
+  const door = { center, threshold, crew, open: crew, travel: crew ? 1 : 0 };
+  door.blocks = (x, z) => {
+    if (b1(x, z, threshold) >= doorClearance) return false;
+    const along =
+      (x - center[0]) * Math.cos(angle) + (z - center[1]) * Math.sin(angle);
+    return Math.abs(along) + 0.24 > doorRadius * door.travel;
+  };
+  door.occupied = () =>
+    !onGround && b1(cam.position.x, cam.position.z, threshold) < doorClearance;
+  door.near = () =>
+    !mode &&
+    !standing &&
+    $("chart").hidden &&
+    !onGround &&
+    Math.hypot(cam.position.x - center[0], cam.position.z - center[1]) <
+      (crew ? 1.5 : 2.4);
+  function pose() {
+    for (const { leaf, side } of doorLeaves) {
+      leaf.visible = door.travel < 1;
+      leaf.position.x = side * doorRadius * door.travel;
+      leaf.scale.x = 1 - door.travel;
+    }
+    const color = door.travel > 0.55 ? 0x5eeb4a : 0xffb347;
+    for (const light of doorLights) {
+      light.material.color.setHex(color);
+      light.material.emissive.setHex(color);
+    }
+  }
+  door.tick = (dt) => {
+    if (door.occupied()) door.open = true;
+    const next = THREE.MathUtils.clamp(
+      door.travel + (door.open ? 2 : -2) * dt,
+      0,
+      1,
+    );
+    if (next !== door.travel) {
+      door.travel = next;
+      pose();
+      dirty = true;
+    }
+  };
+  pose();
+  return door;
 }
-xA(engineFrame, 0, 2.51, 0, 2.61, 0.46, 0.26, 0x4e4848);
+const crewCenter = Aa(5.92, 145),
+  crewAngle = half + 145 * ys;
+const crewDoor = makeSlidingDoor(
+  crewCenter,
+  crewAngle,
+  1.65,
+  [-1, 1].map((side) => [
+    crewCenter[0] + side * Math.cos(crewAngle),
+    crewCenter[1] + side * Math.sin(crewAngle),
+  ]),
+  true,
+);
+const engineDoor = makeSlidingDoor(
+  engineCenter,
+  engineAngle * ys,
+  engineWidth,
+  [engineInner, engineOuter],
+);
+const doors = [crewDoor, engineDoor];
 function doorBlocks(x, z) {
-  if (b1(x, z, engineThreshold) >= doorClearance) return false;
-  const along =
-    (x - engineCenter[0]) * Math.cos(engineAngle * ys) +
-    (z - engineCenter[1]) * Math.sin(engineAngle * ys);
-  return Math.abs(along) + 0.24 > doorRadius * doorTravel;
-}
-function nearDoor() {
-  return mode || !$("chart").hidden || onGround
-    ? !1
-    : Math.hypot(
-        cam.position.x - engineCenter[0],
-        cam.position.z - engineCenter[1],
-      ) < 2.4;
+  return crewDoor.blocks(x, z) || engineDoor.blocks(x, z);
 }
 function vQ() {
   (_r(),
     tone(150, 68, 0.07, 0.48, "sawtooth"),
     tone(82, 46, 0.045, 0.52, "square", 0.04));
 }
+
 function useDoor() {
-  if (!nearDoor()) return false;
-  if (inDoorway()) return true;
-  doorOpen = !doorOpen;
+  const door = doors.find((d) => d.near());
+  if (!door) return false;
+  if (door.occupied()) return true;
+  door.open = !door.open;
   vQ();
   dirty = true;
   return true;
 }
-function inDoorway() {
-  return (
-    !onGround &&
-    b1(cam.position.x, cam.position.z, engineThreshold) < doorClearance
-  );
-}
 function animateDoor(dt) {
-  const occupied = inDoorway();
-  if (occupied) doorOpen = true;
-  const next = THREE.MathUtils.clamp(
-    doorTravel + (doorOpen ? 2 : -2) * dt,
-    0,
-    1,
-  );
-  if (next !== doorTravel) {
-    doorTravel = next;
-    for (const { leaf, side } of doorLeaves) {
-      leaf.visible = next < 1;
-      leaf.position.x = side * doorRadius * next;
-      leaf.scale.x = 1 - next;
-    }
-    const color = next > 0.55 ? 0x5eeb4a : 0xffb347;
-    for (const light of doorLights) {
-      light.material.color.setHex(color);
-      light.material.emissive.setHex(color);
-    }
-    dirty = true;
-  }
-  let t = $("doorHint");
-  if (!t) return;
-  let n = nearDoor() && !occupied;
-  ((t.hidden = !n),
-    n && (t.textContent = doorOpen ? "E \xB7 Close door" : "E \xB7 Open door"));
+  for (const d of doors) d.tick(dt);
+  const hint = $("doorHint");
+  const door = doors.find((d) => d.near() && !d.occupied());
+  hint.hidden = !door || !!taskAt();
+  if (door)
+    hint.textContent =
+      "E · " +
+      (door.open ? "Close" : "Open") +
+      (door.crew ? " quarters door" : " door");
 }
 effects.mechanicGreeting = greeting;
 const crewRoutes = createCrewRoutes(walk);

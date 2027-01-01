@@ -2143,6 +2143,26 @@
           display: none;
         }
       }
+      body.napping > :not(canvas, #napScene, #driveAlert) { display:none !important; }
+      #napScene {
+        position:fixed; inset:0; z-index:30;
+        background:linear-gradient(#050910ad, transparent 19%, transparent 76%, #050910da),
+          rgba(3,8,18,var(--dim,0));
+        box-shadow: inset 0 0 10vw #02060977;
+      }
+      #napScene button { position:absolute; bottom:4%; right:4%; background:#101923c9; }
+      #napScene span {
+        position:absolute; bottom:5%; left:4%; color:#ffd399; font: bold 12px monospace;
+        letter-spacing:2px;
+      }
+      #driveAlert {
+        position:fixed; z-index:32; top:80px; left:50%; transform:translateX(-50%);
+        background:#200e0dde; color:#ffb094; font: bold 13px monospace;
+        border:1px solid #ff835877; padding:10px 16px; border-radius:8px;
+        text-align:center; width:max-content; max-width:88vw;
+      }
+      body.napping #driveAlert { top:6%; }
+      body:has(#driveAlert:not([hidden])) #note {top:142px}
     </style>
   </head>
   <body>
@@ -2245,6 +2265,10 @@
     </div>
     <div id="coffeeHint" hidden></div>
     <div id="doorHint" hidden></div>
+    <div id="napScene" hidden>
+      <span>CREW QUARTERS</span><button id="wake">Esc · Skip</button>
+    </div>
+    <div id="driveAlert" role="alert" hidden></div>
     <div hidden id="shipTask">
       <div id="meter" hidden><i id="needle"></i></div>
       <button class="action" id="taskButton"></button
@@ -2281,6 +2305,8 @@
       ><button data-room="Dejarik">
         07 · Dejarik table — Bring coffee to play Orbit Four
       </button>
+      <button data-room="Crew quarters">08 · Crew quarters — Take a nap</button>
+      <button data-room="Hyperdrive">09 · Hyperdrive — Service the drive <small>Map 39</small></button>
     </dialog>
 
     <div id="scan" hidden></div>

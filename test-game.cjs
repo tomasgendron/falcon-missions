@@ -287,6 +287,63 @@ async function main() {
         assert.ok(await p.isHidden("#meter"));
       }
       console.log("Cargo and maintenance passed");
+      const cabin = () => p.evaluate(() => combat.quarters());
+      await visit("Crew quarters");
+      await holdKey("ArrowRight", 16);
+      await holdKey("w", 4);
+      await step();
+      assert.equal((await cabin()).door, 1);
+      assert.match(await p.innerText("#doorHint"), /Close quarters door/);
+      await key("e");
+      await step(6);
+      await holdKey("w", 12);
+      assert.equal((await cabin()).door, 0);
+      assert.equal(await p.innerText("#place"), "Crew quarters");
+      await key("e");
+      await step(6);
+      await holdKey("w", 3);
+      await key("e");
+      await step(6);
+      assert.equal((await cabin()).door, 1);
+      await holdKey("w", 6);
+      assert.equal(await p.innerText("#place"), "Main corridor");
+      await key("e");
+      await step(6);
+      assert.equal((await cabin()).door, 0);
+      await key("e");
+      await step(6);
+      await holdKey("s", 17);
+      assert.equal(await p.innerText("#place"), "Crew quarters");
+      console.log("Crew door opens on both sides and protects the threshold");
+      await visit("Crew quarters");
+      const rest = () => p.evaluate(() => combat.quarters());
+      const beforeNap = (await rest()).position;
+      await task(/Take a nap/);
+      await key("e");
+      await step(93);
+      assert.ok((await rest()).sleeping && !(await rest()).alert);
+      await preview("bunk");
+      await step(40);
+      assert.match(await p.innerText("#driveAlert"), /overload/);
+      await step(37);
+      assert.equal((await rest()).sleeping, false);
+      assert.deepEqual((await rest()).position, beforeNap);
+      assert.match(await p.innerText("#driveAlert"), /Deck plan 39/);
+      await visit("Hyperdrive");
+      await task(/Repair hyperdrive/);
+      await key("e");
+      await key("e");
+      assert.equal((await rest()).repairs, 0);
+      for (let i = 1; i <= 3; i++) {
+        await step(i === 1 ? 4 : 5);
+        await key("e");
+        assert.equal((await rest()).repairs, i);
+      }
+      assert.ok(await p.isHidden("#driveAlert"));
+      assert.match(await p.innerText("#note"), /Hyperdrive online/);
+      console.log(
+        "Nap, wake-up alarm, failed lock and three successful repairs passed",
+      );
       await click("jobs");
       await click("inspection");
       await step(10);
