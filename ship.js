@@ -9,7 +9,7 @@ import { createTrench, trenchBrief, threatSummary } from "./trench.js";
 import { createMechanic, createCrewRoutes } from "./mechanic.js";
 import { createAstromech } from "./astromech.js";
 import greeting from "./greeting.json";
-var GAME_VERSION = "v2.36",
+var GAME_VERSION = "v2.37",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,

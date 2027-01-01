@@ -94,11 +94,38 @@ async function main() {
       await step(6);
       assert.equal((await droid()).greeting, true);
       assert.equal((await droid()).visible, true);
-      assert.equal((await droid()).probe, false);
+      assert.equal((await droid()).scanning, false);
       await preview("astromech");
       await step(28);
       assert.equal((await droid()).calls, 1);
       assert.equal((await droid()).scanning, true);
+      const beam = () =>
+        p.evaluate(() => {
+          const { scene, V } = combat.dbg();
+          const lens = scene.getObjectByName("Pip scanner lens");
+          const fan = scene.getObjectByName("Pip scan fan");
+          const line = scene.getObjectByName("Pip scan line");
+          const vertex = (i) =>
+            fan.localToWorld(
+              new V().fromBufferAttribute(fan.geometry.attributes.position, i),
+            );
+          const anchor = lens.getWorldPosition(new V());
+          return {
+            anchor: anchor.toArray(),
+            aligned:
+              lens.visible &&
+              line.visible &&
+              vertex(0).distanceTo(anchor) < 1e-5 &&
+              vertex(1).distanceTo(line.localToWorld(new V(-0.32, 0, 0))) <
+                1e-5 &&
+              vertex(2).distanceTo(line.localToWorld(new V(0.32, 0, 0))) < 1e-5,
+          };
+        });
+      const first = await beam();
+      await step(3);
+      const next = await beam();
+      assert.ok(first.aligned && next.aligned && next.anchor[1] > 0.95);
+      assert.notDeepEqual(first.anchor, next.anchor);
       assert.equal((await crew()).calls, 0);
       await key("3");
       assert.deepEqual(await p.evaluate(() => combat.checkCrewRoutes()), []);
@@ -131,6 +158,7 @@ async function main() {
       await approach(17);
       await holdKey("w", 12);
       assert.ok((await droid()).rolling);
+      assert.equal((await droid()).scanning, false);
       assert.notDeepEqual((await droid()).position, [-2.38, -5.38]);
       assert.equal(await p.innerText("#place"), "Main corridor");
       assert.match(await p.innerText("#doorHint"), /Open door/);

@@ -1,5 +1,12 @@
 # Falcon Missions changelog
 
+## v2.37 — Pip’s dome scanner
+
+Based on [v2.36](https://github.com/tomasgendron/falcon-missions/commit/15b047cedfc56ee39d3bba3eff504243f86c3120).
+
+- Removed Pip’s retractable probe. The smaller lens on his rotating dome lights up and projects the scan onto the deck. Press 4 after boarding to watch him scan the main-hold hatch after his greeting.
+- The scan fan is attached to the lens. Its outer corners track the ends of the moving scan line. The browser test checks alignment across two head positions and verifies the light is off while greeting or rolling. Controls, sounds and routes are unchanged.
+
 ## v2.36 — Pip the astromech
 
 Based on [v2.35](https://github.com/tomasgendron/falcon-missions/commit/c2ac1bd5ea2ad0dc8f39049f839be0c027a4add4).

@@ -6,8 +6,7 @@ const { PI, sin, cos, hypot, atan2 } = Math;
 const { damp, clamp, smoothstep } = T.MathUtils;
 const turn = (a, b) => atan2(sin(b - a), cos(b - a));
 
-// Pip's chassis is built around a ring bearing. Its two offset optics,
-// service probe, drive wheels and spring antenna move independently.
+// The smaller dome optic carries the scanner on the rotating head.
 function build() {
   function group(parent, x = 0, y = 0, z = 0) {
     const g = new T.Group();
@@ -229,9 +228,11 @@ function build() {
   cyl(head, bronze, 0, 0.042, 0, 0.287, 0.024);
   cyl(head, black, 0, 0.263, 0, 0.098, 0.018);
   cyl(head, ochre, 0, 0.275, 0, 0.079, 0.014);
-  for (const [x, y, size] of [
-    [-0.064, 0.139, 0.091],
-    [0.12, 0.128, 0.046],
+  const emitter = group();
+  emitter.name = "Pip scanner lens";
+  for (const [x, y, size, scanner] of [
+    [-0.064, 0.139, 0.091, false],
+    [0.12, 0.128, 0.046, true],
   ]) {
     const eye = group(head, x, y, 0.241);
     eye.rotation.x = -0.21;
@@ -262,6 +263,18 @@ function build() {
       0.006,
     );
     batch(eye);
+    if (scanner) {
+      eye.add(emitter);
+      emitter.position.z = 0.042 + size * 0.69 * 0.68;
+      mesh(
+        emitter,
+        new T.SphereGeometry(0.016, 16, 10),
+        glow(0x84faff),
+        0,
+        0,
+        0,
+      );
+    }
   }
   for (let i = 0; i < 6; i++) {
     const a = -0.77 + i * 0.31;
@@ -282,20 +295,14 @@ function build() {
   cyl(antenna, gold, 0, 0.218, 0, 0.013, 0.022);
   batch(antenna);
   batch(head);
-  const probe = group(body, 0, -0.079, 0.293);
-  socket(probe, steel, 0, 0, 0, 0.031, 0.067);
-  socket(probe, bronze, 0, 0, 0.092, 0.016, 0.16);
-  socket(probe, black, 0, 0, 0.163, 0.026, 0.042);
-  socket(probe, blue, 0, 0, 0.191, 0.016, 0.022);
-  batch(probe);
-  // Sweep a fan of light down to the floor from the deployed scanner.
+  // The triangle's apex stays at the lens origin, even during head motion.
   const fanGeometry = new T.BufferGeometry();
   fanGeometry.setAttribute(
     "position",
-    new T.Float32BufferAttribute([0, 0, 0, -0.32, -1, 1, 0.32, -1, 1], 3),
+    new T.BufferAttribute(new Float32Array(9), 3).setUsage(T.DynamicDrawUsage),
   );
   const fan = mesh(
-    root,
+    emitter,
     fanGeometry,
     new T.MeshBasicMaterial({
       color: 0x32e0ff,
@@ -309,7 +316,26 @@ function build() {
     0,
     0,
   );
+  fan.name = "Pip scan fan";
+  fan.frustumCulled = false;
   const stripe = box(root, blue, 0, 0.066, 0, 0.64, 0.006, 0.012);
+  stripe.name = "Pip scan line";
+  emitter.visible = stripe.visible = false;
+  const tip = new T.Vector3();
+  function scan(active, time) {
+    emitter.visible = stripe.visible = active;
+    if (!active) return;
+    stripe.position.z = 1.1 - 0.25 * sin(time * 3);
+    stripe.position.x = 0.16 * sin(head.rotation.y);
+    // Convert the two ends of the deck line to lens coordinates.
+    const points = fanGeometry.attributes.position;
+    for (const side of [-1, 1]) {
+      stripe.localToWorld(tip.set(side * 0.32, 0, 0));
+      emitter.worldToLocal(tip);
+      points.setXYZ(side < 0 ? 1 : 2, tip.x, tip.y, tip.z);
+    }
+    points.needsUpdate = true;
+  }
   const shadow = mesh(
     root,
     new T.CircleGeometry(0.48, 36),
@@ -325,13 +351,13 @@ function build() {
   );
   shadow.rotation.x = -PI / 2;
   shadow.scale.y = 0.74;
-  return { root, body, head, antenna, wheels, probe, blue, gold, fan, stripe };
+  return { root, body, head, antenna, wheels, scan, blue, gold, emitter };
 }
 
 // Use the same checked passage network as the mechanic. Only the droid
 // visits the floor hatch. Neither character changes player collision.
 export function createAstromech({ scene, cam, walk, routes, mechanic, chirp }) {
-  const { root, body, head, antenna, wheels, probe, blue, gold, fan, stripe } =
+  const { root, body, head, antenna, wheels, scan, blue, gold, emitter } =
     build();
   root.visible = false;
   scene.add(root);
@@ -463,28 +489,7 @@ export function createAstromech({ scene, cam, walk, routes, mechanic, chirp }) {
       !path.length &&
       wait > 0.32 &&
       Math.abs(turn(yaw, desired)) < 0.31;
-    probe.scale.z = damp(probe.scale.z, work ? 1.61 : 0.001, 10, dt);
-    const scan = job.id === hatch || job.action === "scan";
-    probe.visible = probe.scale.z > 0.1;
-    probe.rotation.x = scan
-      ? 0.58 + 0.22 * sin(time * 3)
-      : -0.26 + 0.11 * sin(time * 4);
-    fan.visible = stripe.visible = scan && work && probe.scale.z > 1.5;
-    if (fan.visible) {
-      probe.updateMatrix();
-      body.updateMatrix();
-      fan.position
-        .set(0, 0, 0.2)
-        .applyMatrix4(probe.matrix)
-        .applyMatrix4(body.matrix)
-        .add(body.parent.position);
-      stripe.position.z = fan.position.z + 0.51 - 0.25 * sin(time * 3);
-      fan.scale.set(
-        1,
-        fan.position.y - stripe.position.y,
-        stripe.position.z - fan.position.z,
-      );
-    }
+    scan(work && (job.id === hatch || job.action === "scan"), time);
     blue.emissiveIntensity =
       1.15 + (hello ? 2.5 : 1.1) * (0.5 + 0.5 * cos(18 * time));
     gold.emissiveIntensity = work ? 1.9 + 1.75 * sin(12 * time) : 0.84;
@@ -504,8 +509,7 @@ export function createAstromech({ scene, cam, walk, routes, mechanic, chirp }) {
       greeting: hello > 0,
       calls,
       visible: root.visible,
-      probe: probe.visible,
-      scanning: fan.visible,
+      scanning: emitter.visible,
     }),
   };
 }
