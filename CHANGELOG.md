@@ -1,5 +1,13 @@
 # Falcon Missions changelog
 
+## v2.34 — Engine-room door beside Escape Pod Access
+
+Based on [v2.33](https://github.com/tomasgendron/falcon-missions/commit/e31c503fb8e2bb432f9228a54e6904b380480946).
+
+- The two sliding panels now clear a 2.24 m opening across the end of the corridor. The engine room, door frame and escape-pod partition share the same corridor endpoints. The engine console and its collision box sit against the forward wall.
+- Press E from either side to open or close the door. The collision boundary follows the panels and the door stays open while someone is in the threshold.
+- The browser test approaches from Escape Pod Access, checks the closed door, walks through and back along three paths, operates the door from the engine room and tries closing it while standing in the opening.
+
 ## v2.33 — Cloudbreak quad lasers and TIE explosions
 
 Based on [v2.32](https://github.com/tomasgendron/falcon-missions/commit/7806903ccf0ccfa9b601ec532fe4cd74ea00ef76).

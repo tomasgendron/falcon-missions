@@ -6,7 +6,7 @@ import { createPursuit, pursuitSummary } from "./pursuit.js";
 import { makePort } from "./flight.js";
 import effects from "./effects.json";
 import { createTrench, trenchBrief, threatSummary } from "./trench.js";
-var GAME_VERSION = "v2.33",
+var GAME_VERSION = "v2.34",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -636,7 +636,13 @@ function Sw(i, e, t, n, s, r, o) {
     }
   }
 }
-Sw(0, 0, 4.66, -74, 73, cb, lb);
+// The engine-room bulkhead is the radial end of the padded corridor.
+const engineAngle = 73,
+  engineInner = Aa(3.4, engineAngle),
+  engineOuter = Aa(5.92, engineAngle),
+  engineCenter = Aa(4.66, engineAngle),
+  engineWidth = 2.24;
+Sw(0, 0, 4.66, -74, engineAngle, cb, lb);
 Sw(0, 0, 4.66, 126, 172, [[145, "Crew quarters"]], [[143, "Refresher"]]);
 Sw(-5.23, -0.785, 3.53, 180, 270, [], [[216, "Circuitry bay"]]);
 zone("Main hold", Do(-5.23, -8.39, 1.34, -2.38));
@@ -1068,24 +1074,18 @@ groupAt(-4.237, 0, 6.978, 0, -2.49, 0, () => {
   }
 });
 Fn(-4.237, 6.978, 1.694, 0.657, -2.49);
-_h("Engine room", [
-  [370, 689],
-  [405, 644],
-  [467, 656],
-  [486, 710],
-  [454, 742],
-  [436, 735],
-  [422, 750],
+zone("Engine room", [
+  un(370, 689),
+  un(405, 644),
+  engineInner,
+  engineOuter,
+  un(454, 742),
+  un(436, 735),
+  un(422, 750),
 ]);
 da([370, 689], [412, 742], [423, 733]);
-da([405, 644], [467, 656]);
-{
-  let i = un(467, 656),
-    e = un(486, 710),
-    t = (n) => [i[0] + (e[0] - i[0]) * n, i[1] + (e[1] - i[1]) * n];
-  (wall(i, t(0.14)), wall(t(0.66), e));
-}
-da([486, 710], [464, 735]);
+wall(un(405, 644), engineInner);
+wall(engineOuter, un(464, 735));
 _h("Engine room", [
   [436, 726],
   [459, 725],
@@ -1095,7 +1095,11 @@ _h("Engine room", [
 ]);
 da([423, 733], [400, 738], [367, 771], [476, 781], [464, 735]);
 zone("Engine room", Do(-1.18, 6.184, 0.734, 7.159));
-groupAt(-0.12, 0, 4.086, 0, -0.19, 0, () => {
+// Keep the console and its collision box against the forward wall.
+const consoleX = -0.62,
+  consoleZ = 3.23,
+  consoleYaw = -0.22;
+groupAt(consoleX, 0, consoleZ, 0, consoleYaw, 0, () => {
   boxPart(0, 1.25, 0, 1.85, 2.49, 0.352, iron);
   for (let i = -1; i <= 1; i++) {
     panel(i * 0.597, 1.37, 0.191, 0.579, 1.018, 6, 9);
@@ -1103,7 +1107,7 @@ groupAt(-0.12, 0, 4.086, 0, -0.19, 0, () => {
       cylinderPart(i * 0.597 + e * 0.19, 0.44, 0.189, 0.065, 0.872, steel);
   }
 });
-Fn(-0.12, 4.086, 1.85, 0.352, -0.19);
+Fn(consoleX, consoleZ, 1.85, 0.352, consoleYaw);
 for (let i = 0; i < 6; i++)
   xw(
     [
@@ -1136,13 +1140,13 @@ groupAt(-2.298, 1.272, 7.579, 0, 1.08, 0, () => {
 });
 Fn(-2.298, 7.579, 0.982, 0.982);
 addSpot("Hyperdrive", -0.823, 7.718, 1.543);
-_h("Escape pod access", [
-  [479, 680],
-  [546, 656],
-  [561, 741],
-  [515, 762],
+zone("Escape pod access", [
+  ...pA(5.92, engineAngle, 49),
+  un(546, 656),
+  un(561, 741),
+  un(515, 762),
 ]);
-da([479, 680], [515, 762], [561, 741], [546, 656]);
+ki(engineOuter, un(515, 762), un(561, 741), un(546, 656));
 groupAt(3.814, 0, 6.515, 0, -2.673, 0, () => {
   (cylinderPart(0, 1.231, 0, 0.934, 0.156, steel, At, half),
     ur(0.121, 0.983, 0.193, xn, 22, 1.206, 0.123, !0),
@@ -13045,24 +13049,17 @@ function displayVersion() {
   e && (e.textContent = GAME_VERSION);
 }
 displayVersion();
-var Hc = un(467, 656),
-  o0 = un(486, 710),
-  UM = (i) => [Hc[0] + (o0[0] - Hc[0]) * i, Hc[1] + (o0[1] - Hc[1]) * i],
-  uQ = 0.14,
-  dQ = 0.66,
-  zh = UM(uQ),
-  Oh = UM(dQ),
-  a0 = [(zh[0] + Oh[0]) / 2, (zh[1] + Oh[1]) / 2],
-  MA = Math.hypot(Oh[0] - zh[0], Oh[1] - zh[1]),
-  pQ = Math.atan2(o0[1] - Hc[1], o0[0] - Hc[0]),
-  A0 = !1,
-  vo = 0,
-  pa = new THREE.Group();
-pa.position.set(a0[0], 0, a0[1]);
-pa.rotation.y = -pQ;
-scene.add(pa);
-var su = new THREE.Group();
-pa.add(su);
+const engineFrame = new THREE.Group(),
+  doorLeaves = [],
+  doorLights = [],
+  doorRadius = engineWidth / 2,
+  engineThreshold = [engineInner, engineOuter],
+  doorClearance = 0.31;
+let doorOpen = false,
+  doorTravel = 0;
+engineFrame.position.set(engineCenter[0], 0, engineCenter[1]);
+engineFrame.rotation.y = -engineAngle * ys;
+scene.add(engineFrame);
 function xA(i, e, t, n, s, r, o, a, A = 0) {
   let c = new THREE.MeshStandardMaterial({
       color: a,
@@ -13074,21 +13071,71 @@ function xA(i, e, t, n, s, r, o, a, A = 0) {
     l = new THREE.Mesh(new THREE.BoxGeometry(s, r, o), c);
   return (l.position.set(e, t, n), i.add(l), l);
 }
-xA(su, 0, 1.16, 0, MA - 0.04, 2.28, 0.12, 9276036);
-for (let i = -1; i <= 1; i++)
-  xA(su, i * (MA / 3.15), 1.16, 0.07, MA / 3.5, 2.05, 0.035, 10131086);
-xA(su, 0, 0.18, 0.02, MA - 0.02, 0.08, 0.16, 3947064);
-var gQ = xA(pa, 0, 2.42, 0.12, 0.16, 0.08, 0.05, 16757575, 16757575),
-  mQ = xA(pa, 0, 2.42, -0.12, 0.16, 0.08, 0.05, 16757575, 16757575);
-for (let i of [-1, 1]) xA(pa, (i * MA) / 2, 1.22, 0, 0.1, 2.44, 0.22, 4868164);
-xA(pa, 0, 2.5, 0, MA + 0.16, 0.28, 0.2, 5131336);
-function doorBlocks(i, e) {
-  return vo > 0.82 ? !1 : b1(i, e, [zh, Oh]) < 0.3;
+// The two leaves retract into the jambs. Draw just the exposed portion
+// so the open door never protrudes into the escape-pod passage.
+for (const side of [-1, 1]) {
+  const jamb = side * (doorRadius + 0.085);
+  xA(engineFrame, jamb, 1.22, 0, 0.17, 2.44, 0.26, 0x4a4844);
+  xA(engineFrame, jamb, 1.22, 0, 0.09, 2.42, 0.29, 0x756d61);
+  for (const y of [0.42, 1.52])
+    xA(engineFrame, jamb, y, 0, 0.045, 0.28, 0.3, 0xb7eaff, 0x91dcff);
+  doorLights.push(
+    xA(
+      engineFrame,
+      0,
+      2.36,
+      side * 0.14,
+      0.2,
+      0.055,
+      0.025,
+      0xffb347,
+      0xffb347,
+    ),
+  );
+  const leaf = new THREE.Group();
+  engineFrame.add(leaf);
+  xA(leaf, (side * doorRadius) / 2, 1.14, 0, doorRadius, 2.28, 0.12, 0x685f55);
+  for (const face of [-1, 1]) {
+    for (const y of [0.67, 1.68])
+      xA(
+        leaf,
+        (side * doorRadius) / 2,
+        y,
+        face * 0.073,
+        doorRadius - 0.15,
+        0.95,
+        0.034,
+        0x9a968e,
+      );
+    xA(leaf, side * 0.032, 1.14, face * 0.077, 0.054, 2.28, 0.045, 0x343331);
+    xA(
+      leaf,
+      (side * doorRadius) / 2,
+      0.12,
+      face * 0.075,
+      doorRadius - 0.12,
+      0.08,
+      0.04,
+      0x3c3a38,
+    );
+  }
+  doorLeaves.push({ leaf, side });
+}
+xA(engineFrame, 0, 2.51, 0, 2.61, 0.46, 0.26, 0x4e4848);
+function doorBlocks(x, z) {
+  if (b1(x, z, engineThreshold) >= doorClearance) return false;
+  const along =
+    (x - engineCenter[0]) * Math.cos(engineAngle * ys) +
+    (z - engineCenter[1]) * Math.sin(engineAngle * ys);
+  return Math.abs(along) + 0.24 > doorRadius * doorTravel;
 }
 function nearDoor() {
   return mode || !$("chart").hidden || onGround
     ? !1
-    : Math.hypot(cam.position.x - a0[0], cam.position.z - a0[1]) < 2.4;
+    : Math.hypot(
+        cam.position.x - engineCenter[0],
+        cam.position.z - engineCenter[1],
+      ) < 2.4;
 }
 function vQ() {
   (_r(),
@@ -13096,24 +13143,44 @@ function vQ() {
     tone(82, 46, 0.045, 0.52, "square", 0.04));
 }
 function useDoor() {
-  return nearDoor() ? ((A0 = !A0), vQ(), (dirty = !0), !0) : !1;
+  if (!nearDoor()) return false;
+  if (inDoorway()) return true;
+  doorOpen = !doorOpen;
+  vQ();
+  dirty = true;
+  return true;
 }
-function EQ(i) {
-  let e = i ? 6160266 : 16757575;
-  for (let t of [gQ, mQ])
-    (t.material.color.setHex(e), t.material.emissive.setHex(e));
+function inDoorway() {
+  return (
+    !onGround &&
+    b1(cam.position.x, cam.position.z, engineThreshold) < doorClearance
+  );
 }
-function animateDoor(i) {
-  let e = A0 ? 1 : 0;
-  if (vo !== e) {
-    let s = i / 0.5;
-    (vo < e ? (vo = Math.min(e, vo + s)) : (vo = Math.max(e, vo - s)),
-      (dirty = !0));
+function animateDoor(dt) {
+  const occupied = inDoorway();
+  if (occupied) doorOpen = true;
+  const next = THREE.MathUtils.clamp(
+    doorTravel + (doorOpen ? 2 : -2) * dt,
+    0,
+    1,
+  );
+  if (next !== doorTravel) {
+    doorTravel = next;
+    for (const { leaf, side } of doorLeaves) {
+      leaf.visible = next < 1;
+      leaf.position.x = side * doorRadius * next;
+      leaf.scale.x = 1 - next;
+    }
+    const color = next > 0.55 ? 0x5eeb4a : 0xffb347;
+    for (const light of doorLights) {
+      light.material.color.setHex(color);
+      light.material.emissive.setHex(color);
+    }
+    dirty = true;
   }
-  ((su.position.x = vo * (MA + 0.08)), EQ(vo > 0.55));
   let t = $("doorHint");
   if (!t) return;
-  let n = nearDoor();
+  let n = nearDoor() && !occupied;
   ((t.hidden = !n),
-    n && (t.textContent = A0 ? "E \xB7 Close door" : "E \xB7 Open door"));
+    n && (t.textContent = doorOpen ? "E \xB7 Close door" : "E \xB7 Open door"));
 }

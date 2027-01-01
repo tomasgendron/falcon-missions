@@ -80,6 +80,51 @@ async function main() {
       await step(29);
       await key("r");
       await step(30);
+      // Approach the engine-room door from the Escape pod access map spot.
+      const holdKey = async (key, frames) => {
+        await p.keyboard.down(key);
+        await step(frames);
+        await p.keyboard.up(key);
+      };
+      const approach = async (turn) => {
+        await p
+          .locator("#menu button")
+          .filter({ hasText: "Escape pod access" })
+          .evaluate((b) => b.click());
+        await step();
+        await holdKey("ArrowRight", turn);
+      };
+      await approach(17);
+      await holdKey("w", 12);
+      assert.equal(await p.innerText("#place"), "Main corridor");
+      assert.match(await p.innerText("#doorHint"), /Open door/);
+      await key("e");
+      await step(6);
+      for (const turn of [16, 17, 18]) {
+        await approach(turn);
+        if (turn === 17) {
+          await holdKey("w", 12);
+          await key("e");
+          await step(6);
+          assert.ok(await p.isHidden("#doorHint"));
+          await holdKey("w", 4);
+        } else await holdKey("w", 16);
+        assert.equal(await p.innerText("#place"), "Engine room");
+        if (turn === 16) {
+          await key("e");
+          await step(6);
+          assert.match(await p.innerText("#doorHint"), /Open door/);
+          await key("e");
+          await step(6);
+        }
+        await holdKey("s", 15);
+        assert.equal(await p.innerText("#place"), "Main corridor");
+      }
+      await key("e");
+      await step(6);
+      console.log(
+        "Engine door, threshold safety and three two-way walking paths passed",
+      );
       await click("jobs");
       await preview("guide");
       await click("closeGuide");
