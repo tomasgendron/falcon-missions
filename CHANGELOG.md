@@ -1,5 +1,13 @@
 # Falcon Missions changelog
 
+## v2.38 — Original boarding-ramp air release
+
+Based on [v2.37](https://github.com/tomasgendron/falcon-missions/commit/f6dbdb71564a6894e7c49fd5c6d59b1310515a21).
+
+- Restored the original air and latch samples for the boarding ramp. The hiss plays at 0.61× on closing and 0.76× on opening. The latch follows 2.25 seconds later at 0.88× or 1× respectively. This replaces the synthesized ramp motor, noise loop and start/stop tones.
+- Manual and automatic travel share the same sound trigger. Distance attenuation and the sound toggle still apply. Ramp movement, controls and all other audio samples are unchanged.
+- npm run build and npm test passed. The browser test checks each sample plays once per direction at its original rate. Both directions were rendered and auditioned with Web Audio.
+
 ## v2.37 — Pip’s dome scanner
 
 Based on [v2.36](https://github.com/tomasgendron/falcon-missions/commit/15b047cedfc56ee39d3bba3eff504243f86c3120).

@@ -9,7 +9,7 @@ import { createTrench, trenchBrief, threatSummary } from "./trench.js";
 import { createMechanic, createCrewRoutes } from "./mechanic.js";
 import { createAstromech } from "./astromech.js";
 import greeting from "./greeting.json";
-var GAME_VERSION = "v2.37",
+var GAME_VERSION = "v2.38",
   seed = 1977,
   rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
@@ -11209,88 +11209,17 @@ function BM() {
     Math.max(0.06, Math.min(1, 1 - (t - 3) / 26))
   );
 }
-function KI() {
-  if (as.voice || !fx) return as.voice;
-  let i = {};
-  return (
-    (i.out = fx.createGain()),
-    (i.out.gain.value = 0),
-    i.out.connect(vi),
-    (i.filter = fx.createBiquadFilter()),
-    (i.filter.type = "lowpass"),
-    (i.filter.frequency.value = 900),
-    i.filter.connect(i.out),
-    (i.motor = fx.createOscillator()),
-    (i.motor.type = "sawtooth"),
-    (i.motor.frequency.value = 58),
-    (i.motorGain = fx.createGain()),
-    (i.motorGain.gain.value = 0),
-    i.motor.connect(i.motorGain).connect(i.filter),
-    i.motor.start(),
-    (i.hiss = fx.createBufferSource()),
-    (i.hiss.buffer = la),
-    (i.hiss.loop = !0),
-    (i.hissFilter = fx.createBiquadFilter()),
-    (i.hissFilter.type = "bandpass"),
-    (i.hissFilter.frequency.value = 1400),
-    (i.hissFilter.Q.value = 0.8),
-    (i.hissGain = fx.createGain()),
-    (i.hissGain.gain.value = 0),
-    i.hiss.connect(i.hissFilter).connect(i.hissGain).connect(i.out),
-    i.hiss.start(),
-    (as.voice = i),
-    i
-  );
-}
-function nw(i) {
-  if (!fx || muted) return;
-  let e = BM();
-  if (i === "start")
-    (tone(140, 70, 0.16 * e, 0.12, "square"),
-      tone(420, 180, 0.06 * e, 0.08, "triangle"));
-  else {
-    (tone(92, 36, 0.34 * e, 0.34, "sine"),
-      tone(180, 60, 0.16 * e, 0.18, "triangle"));
-    let t = fx.currentTime,
-      n = fx.createBufferSource(),
-      s = fx.createBiquadFilter(),
-      r = fx.createGain();
-    ((n.buffer = la),
-      (s.type = "lowpass"),
-      (s.frequency.value = 700),
-      r.gain.setValueAtTime(0.22 * e, t),
-      r.gain.exponentialRampToValueAtTime(1e-4, t + 0.16),
-      n.connect(s).connect(r).connect(vi),
-      n.start(t, Math.random() * 0.5, 0.18));
-  }
-}
 function EM() {
-  let i = rampGoal !== rampProgress,
-    e = Math.sign(rampGoal - rampProgress);
-  if (!fx) {
-    ((as.moving = i), (as.dir = e));
-    return;
+  const direction = Math.sign(rampGoal - rampProgress);
+  // Play the original pneumatic sequence once, including automatic takeoff closure.
+  if (direction && (!as.moving || as.dir !== direction)) {
+    const level = BM(),
+      closing = direction > 0;
+    sample("air", 0.85 * level, closing ? 0.61 : 0.76);
+    sample("latch", level, closing ? 0.88 : 1, 2.25);
+    as.dir = direction;
   }
-  if (!as.voice && !i) {
-    as.moving = i;
-    return;
-  }
-  let t = KI();
-  if (!t) return;
-  let n = fx.currentTime;
-  (i && !as.moving && nw("start"),
-    !i && as.moving && nw("end"),
-    i && as.moving && e !== as.dir && e !== 0 && nw("start"),
-    (as.moving = i),
-    e && (as.dir = e));
-  let s = i && !muted ? BM() : 0;
-  if ((t.out.gain.setTargetAtTime(s, n, i ? 0.05 : 0.08), i)) {
-    let r = e > 0;
-    (t.motor.frequency.setTargetAtTime(r ? 72 : 54, n, 0.08),
-      t.motorGain.gain.setTargetAtTime(r ? 0.09 : 0.07, n, 0.08),
-      t.hissGain.gain.setTargetAtTime(r ? 0.05 : 0.075, n, 0.08),
-      t.hissFilter.frequency.setTargetAtTime(r ? 1100 : 1700, n, 0.1));
-  }
+  as.moving = direction !== 0;
 }
 var iw = { voice: null };
 function pilotAudio() {

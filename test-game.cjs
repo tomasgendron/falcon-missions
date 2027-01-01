@@ -80,8 +80,14 @@ async function main() {
       assert.equal((await droid()).visible, false);
       await p.evaluate(() => {
         window.greetings = 0;
+        window.rampHisses = [];
+        window.rampLatches = [];
         const start = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function (...args) {
+          if (this.buffer?.sampleRate === 24000 && this.buffer.length === 12200)
+            window.rampHisses.push([this.playbackRate.value, this.loop]);
+          if (this.buffer?.sampleRate === 24000 && this.buffer.length === 18200)
+            window.rampLatches.push([this.playbackRate.value, this.loop]);
           if (
             this.buffer?.sampleRate === 24000 &&
             Math.abs(this.buffer.duration - 1.18) < 0.001
@@ -136,6 +142,17 @@ async function main() {
       await step(29);
       await key("r");
       await step(30);
+      assert.deepEqual(await p.evaluate(() => window.rampHisses), [
+        [Math.fround(0.61), false],
+        [Math.fround(0.76), false],
+      ]);
+      assert.deepEqual(await p.evaluate(() => window.rampLatches), [
+        [Math.fround(0.88), false],
+        [1, false],
+      ]);
+      console.log(
+        "Original ramp hiss and latch play once each way at the correct rates",
+      );
       assert.equal((await crew()).greeting, false);
       assert.equal((await crew()).calls, 1);
       await step(28);
